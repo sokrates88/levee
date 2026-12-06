@@ -1,6 +1,6 @@
 # Levee
 
-A native iOS Markdown editor (iOS 17+, SwiftUI + TextKit 2) with true WYSIWYG
+A native iOS Markdown editor (iOS 16+, SwiftUI + TextKit 2) with true WYSIWYG
 editing and Obsidian-compatible vaults.
 
 - The buffer **is** the Markdown source. Rendering only adds attributes, so
@@ -36,17 +36,23 @@ list never pulls the whole vault down.
 
 ## Build
 
-Requires **Xcode 16** (iOS 17 SDK).
+Requires **Xcode 14.2 or newer** (iOS 16 SDK). The project file uses the
+classic format, so both Xcode 14.2 and Xcode 16 open it; the local machine here
+runs macOS 12 with 14.2, CI runs 16.
 
 ```sh
-open Levee.xcodeproj     # then ⌘R
+open Levee.xcworkspace   # then ⌘R
 ```
+
+Open the **workspace**, not the project: Xcode 14.2 only resolves the two local
+packages when they are part of `Levee.xcworkspace`. Building
+`-project Levee.xcodeproj` fails with *Missing package product 'MarkdownCore'*.
 
 Or from the command line:
 
 ```sh
-xcodebuild -project Levee.xcodeproj -scheme Levee \
-  -destination 'generic/platform=iOS Simulator' build
+xcodebuild -workspace Levee.xcworkspace -scheme Levee \
+  -destination 'platform=iOS Simulator,name=iPhone 14' build
 ```
 
 Verify the logic without Xcode (Command Line Tools are enough):

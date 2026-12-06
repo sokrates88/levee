@@ -1,9 +1,9 @@
-// swift-tools-version:5.9
+// swift-tools-version:5.7
 import PackageDescription
 
 let package = Package(
     name: "VaultKit",
-    platforms: [.macOS(.v12), .iOS(.v17)],
+    platforms: [.macOS(.v12), .iOS(.v16)],
     products: [
         .library(name: "VaultKit", targets: ["VaultKit"]),
         .executable(name: "vault-probe", targets: ["VaultProbe"])

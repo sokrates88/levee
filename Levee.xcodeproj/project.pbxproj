@@ -3,25 +3,31 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 77;
+	objectVersion = 56;
 	objects = {
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000A20 /* MarkdownCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000A18 /* MarkdownCore */; };
 		A10000000000000000000A21 /* VaultKit in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000A19 /* VaultKit */; };
+		A10000000000000000000A40 /* LeveeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A30 /* LeveeApp.swift */; };
+		A10000000000000000000A41 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A31 /* RootView.swift */; };
+		A10000000000000000000A42 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A32 /* Tokens.swift */; };
+		A10000000000000000000A43 /* ImageIngest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A33 /* ImageIngest.swift */; };
+		A10000000000000000000A44 /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A34 /* MarkdownRenderer.swift */; };
+		A10000000000000000000A45 /* MarkdownTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A35 /* MarkdownTextView.swift */; };
+		A10000000000000000000A46 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A36 /* VaultStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000A04 /* Levee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Levee.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000A30 /* LeveeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveeApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000A31 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		A10000000000000000000A32 /* Tokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem/Tokens.swift; sourceTree = "<group>"; };
+		A10000000000000000000A33 /* ImageIngest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/ImageIngest.swift; sourceTree = "<group>"; };
+		A10000000000000000000A34 /* MarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/MarkdownRenderer.swift; sourceTree = "<group>"; };
+		A10000000000000000000A35 /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/MarkdownTextView.swift; sourceTree = "<group>"; };
+		A10000000000000000000A36 /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/VaultStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
-
-/* Begin PBXFileSystemSynchronizedRootGroup section */
-		A10000000000000000000A03 /* Levee */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Levee;
-			sourceTree = "<group>";
-		};
-/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000A07 /* Frameworks */ = {
@@ -52,6 +58,20 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		A10000000000000000000A03 /* Levee */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000A30 /* LeveeApp.swift */,
+				A10000000000000000000A31 /* RootView.swift */,
+				A10000000000000000000A32 /* Tokens.swift */,
+				A10000000000000000000A33 /* ImageIngest.swift */,
+				A10000000000000000000A34 /* MarkdownRenderer.swift */,
+				A10000000000000000000A35 /* MarkdownTextView.swift */,
+				A10000000000000000000A36 /* VaultStore.swift */,
+			);
+			path = Levee;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -67,9 +87,6 @@
 			);
 			dependencies = (
 			);
-			fileSystemSynchronizedGroups = (
-				A10000000000000000000A03 /* Levee */,
-			);
 			name = Levee;
 			packageProductDependencies = (
 				A10000000000000000000A18 /* MarkdownCore */,
@@ -84,13 +101,14 @@
 /* Begin PBXProject section */
 		A10000000000000000000A09 /* Project object */ = {
 			isa = PBXProject;
+			compatibilityVersion = "Xcode 14.0";
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1600;
-				LastUpgradeCheck = 1600;
+				LastSwiftUpdateCheck = 1420;
+				LastUpgradeCheck = 1420;
 				TargetAttributes = {
 					A10000000000000000000A05 = {
-						CreatedOnToolsVersion = 16.0;
+						CreatedOnToolsVersion = 14.2;
 					};
 				};
 			};
@@ -102,12 +120,10 @@
 				Base,
 			);
 			mainGroup = A10000000000000000000A01;
-			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A10000000000000000000A16 /* XCLocalSwiftPackageReference "MarkdownCore" */,
 				A10000000000000000000A17 /* XCLocalSwiftPackageReference "VaultKit" */,
 			);
-			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000A02 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -132,6 +148,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000A40 /* LeveeApp.swift in Sources */,
+				A10000000000000000000A41 /* RootView.swift in Sources */,
+				A10000000000000000000A42 /* Tokens.swift in Sources */,
+				A10000000000000000000A43 /* ImageIngest.swift in Sources */,
+				A10000000000000000000A44 /* MarkdownRenderer.swift in Sources */,
+				A10000000000000000000A45 /* MarkdownTextView.swift in Sources */,
+				A10000000000000000000A46 /* VaultStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -154,7 +177,7 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -175,7 +198,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -199,7 +222,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.levee.editor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -226,7 +249,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = app.levee.editor;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -275,10 +298,12 @@
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000A18 /* MarkdownCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000A16 /* XCLocalSwiftPackageReference "MarkdownCore" */;
 			productName = MarkdownCore;
 		};
 		A10000000000000000000A19 /* VaultKit */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000A17 /* XCLocalSwiftPackageReference "VaultKit" */;
 			productName = VaultKit;
 		};
 /* End XCSwiftPackageProductDependency section */

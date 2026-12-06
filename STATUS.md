@@ -1,5 +1,6 @@
 # Levee — Status
 
+Last checkpoint: 2026-12-07, 00:55 CET (first local build and launch on Xcode 14.2 / iOS 16.2)
 Last checkpoint: 2026-12-06, 09:35 CET (first screenshots of the app running; three bugs found and fixed)
 
 ## Verified
@@ -19,6 +20,19 @@ Runs on a bare Command Line Tools install (no Xcode, no XCTest).
   iCloud placeholder handling, title/snippet/tag/backlink index, store
   create/read/save/unchanged/conflict, CRLF survives a store round trip, paths
   outside the vault are rejected, bookmarks save/resolve/clear.
+
+### Locally — Xcode 14.2, iOS 16.2 simulator
+
+`xcodebuild -workspace Levee.xcworkspace -scheme Levee -destination
+'platform=iOS Simulator,name=iPhone 14' build` succeeds on this Mac
+(macOS 12.7.6, Xcode 14.2, deployment target 16.0). The app installs into the
+iPhone 14 simulator and launches with `--demo`; the note list and the demo note
+render. Screenshots: `build/screens/lokal-0*.png`.
+
+Two things had to be right for this: the project file must be in the classic
+format (Xcode 14 cannot read `objectVersion 77` / synchronized root groups), and
+it must be built as `Levee.xcworkspace` — Xcode 14.2 does not resolve local
+Swift packages from a bare `.xcodeproj`.
 
 ### In CI — all four jobs green
 
@@ -45,8 +59,8 @@ run and are fixed:
 
 ## Not verified (important)
 
-- **Nothing has been touched.** The app has been seen rendering on an iOS 17
-  simulator, but it has never been tapped, typed into, or driven; typing
+- **Nothing has been touched.** The app has been seen rendering on an iOS 16.2
+  simulator locally and iOS 17 in CI, but it has never been tapped, typed into, or driven; typing
   latency, IME behaviour and drag & drop are unverified.
 - **iCloud was never exercised end to end.** The placeholder, coordination and
   bookmark code is written against Apple's documented behaviour and unit-tested
