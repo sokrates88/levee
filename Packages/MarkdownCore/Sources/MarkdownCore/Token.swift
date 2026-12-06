@@ -80,4 +80,17 @@ public struct Token: Equatable {
             return false
         }
     }
+
+    /// Block-level containers. A heading's text span legitimately contains the
+    /// inline spans inside it, so containers may overlap anything; two
+    /// *inline* spans over one character would be a bug.
+    public var isContainer: Bool {
+        switch kind {
+        case .headingContent, .listContent, .quoteContent, .calloutKind,
+             .codeContent, .frontmatterContent, .checkbox:
+            return true
+        default:
+            return false
+        }
+    }
 }

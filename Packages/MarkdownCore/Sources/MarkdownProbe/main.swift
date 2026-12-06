@@ -40,8 +40,20 @@ do {
 
 // MARK: - Inline spans never overlap
 
+// Multi-line on purpose: a scanner that forgets to shift line-relative
+// offsets into document coordinates only shows up past the first line.
 do {
-    let text = "a **b** `c` *d* ~~e~~ ==f== [g](h) #tag\n"
+    let text = """
+    # Title with **bold** and `code`
+
+    Some *italic*, ~~strike~~, ==mark== and a [link](https://x.dev).
+
+    - [x] done item
+    > [!note] Callout
+    ![alt](img/a.png)
+    ![[attachments/b.png|300]]
+    [[Note#Heading|Alias]] and #tag
+    """
     let doc = DocumentScanner.scan(text)
     // A marker and the span it belongs to may describe the same characters
     // (an image and its `![[…]]` syntax are the same range by design).
@@ -57,7 +69,12 @@ do {
             let previous = owner[i]
             if previous >= 0, previous != index {
                 let other = doc.tokens[previous]
-                if !(token.isMarker || other.isMarker) { overlap = true }
+                let allowed = token.isMarker || other.isMarker
+                    || token.isContainer || other.isContainer
+                if !allowed {
+                    overlap = true
+                    print("      overlap: \(other.kind) \(other.range) vs \(token.kind) \(token.range)")
+                }
             }
             owner[i] = index
         }

@@ -78,8 +78,10 @@ final class DocumentScannerTests: XCTestCase {
                 let previous = owners[i]
                 if previous >= 0, previous != index {
                     let other = doc.tokens[previous]
-                    XCTAssertTrue(token.isMarker || other.isMarker,
-                                  "overlap between \(token.kind) and \(other.kind)")
+                    let allowed = token.isMarker || other.isMarker
+                        || token.isContainer || other.isContainer
+                    XCTAssertTrue(allowed,
+                                  "overlap between \(token.kind) and \(other.kind) at \(i)")
                 }
                 owners[i] = index
             }

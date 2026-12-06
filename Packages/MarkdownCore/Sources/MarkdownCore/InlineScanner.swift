@@ -27,8 +27,10 @@ public enum InlineScanner {
         return try! NSRegularExpression(pattern: pattern)
     }
 
-    /// Scans one line. `contentRange` is where inline content starts (after
-    /// block markers); `block` lets the scanner skip literal lines entirely.
+    /// Scans one line. Both `contentRange` and the returned ranges are
+    /// **line-relative**; the caller shifts them into document coordinates.
+    /// `contentRange` is where inline content starts (after block markers);
+    /// `block` lets the scanner skip literal lines entirely.
     public static func scan(line: String, contentRange: NSRange, block: BlockLine.Kind) -> Result {
         let local = line as NSString
         guard local.length > 0 else { return Result(tokens: [], masked: []) }

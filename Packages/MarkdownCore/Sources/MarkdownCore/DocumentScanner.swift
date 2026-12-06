@@ -70,7 +70,10 @@ public enum DocumentScanner {
                     tokens.append(Token(kind: .calloutKind(callout), range: line.contentRange))
                 }
             case .task(let checked, _):
-                tokens.append(Token(kind: .checkbox(checked: checked), range: line.range))
+                // The checkbox replaces the whole `- [ ] ` prefix, so it takes
+                // the marker range rather than the line.
+                tokens.append(Token(kind: .checkbox(checked: checked),
+                                    range: line.markerRange ?? line.range))
             case .fenceOpen(let language):
                 tokens.append(Token(kind: .codeContent(language: language), range: line.range))
             case .codeLine:
@@ -81,10 +84,17 @@ public enum DocumentScanner {
                 break
             }
 
+            // `InlineScanner` works in line-relative coordinates (it must: the
+            // regexes run on the line slice). Everything above is document
+            // absolute, so shift the results once, here.
             let inline = InlineScanner.scan(line: raw,
                                             contentRange: relativeContentRange(of: line),
                                             block: line.kind)
-            tokens.append(contentsOf: inline.tokens)
+            for token in inline.tokens {
+                tokens.append(Token(kind: token.kind,
+                                    range: NSRange(location: token.range.location + line.range.location,
+                                                   length: token.range.length)))
+            }
         }
 
         return ScannedDocument(text: text, lines: lines, tokens: tokens)
