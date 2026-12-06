@@ -101,7 +101,15 @@ public enum InlineScanner {
                             width: parsed.width),
                      m.range)
             } else {
-                emit(.wikilinkSyntax, m.range)
+                // Only the brackets are syntax. Marking the whole match would
+                // hide the link text with them.
+                let inner = m.range(at: 2)
+                let open = NSRange(location: m.range.location,
+                                   length: inner.location - m.range.location)
+                if open.length > 0 { emit(.wikilinkSyntax, open) }
+                let close = NSRange(location: NSMaxRange(inner),
+                                    length: NSMaxRange(m.range) - NSMaxRange(inner))
+                if close.length > 0 { emit(.wikilinkSyntax, close) }
                 emit(.wikilink(target: target,
                                heading: parsed.heading,
                                alias: parsed.alias),
@@ -123,8 +131,12 @@ public enum InlineScanner {
             guard m.numberOfRanges >= 3, free(m.range) else { return }
             let label = m.range(at: 1)
             let destination = slice.substring(with: m.range(at: 2))
-            emit(.linkSyntax, m.range)
+            emit(.linkSyntax, NSRange(location: m.range.location,
+                                      length: label.location - m.range.location))
             emit(.linkText(destination: destination), label)
+            let tail = NSRange(location: NSMaxRange(label),
+                               length: NSMaxRange(m.range) - NSMaxRange(label))
+            if tail.length > 0 { emit(.linkSyntax, tail) }
             mask(m.range)
         }
 
