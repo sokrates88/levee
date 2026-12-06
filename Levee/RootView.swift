@@ -1,9 +1,8 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import VaultKit
 
 struct RootView: View {
-    @EnvironmentObject private var library: NoteLibrary
-    @EnvironmentObject private var settings: EditorSettings
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -37,9 +36,7 @@ struct LeveeHeader<Trailing: View>: View {
 
             HStack {
                 if let onBack {
-                    CircleIconButton(systemName: "chevron.left",
-                                     palette: palette,
-                                     action: onBack)
+                    CircleIconButton(systemName: "chevron.left", palette: palette, action: onBack)
                 }
                 Spacer()
                 HStack(spacing: 8) { trailing() }
@@ -72,8 +69,10 @@ struct CircleIconButton: View {
 // MARK: - Note list
 
 struct NoteListView: View {
-    @EnvironmentObject private var library: NoteLibrary
+    @EnvironmentObject private var vault: VaultStore
     let palette: LeveePalette
+
+    @State private var isPickingFolder = false
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -81,18 +80,34 @@ struct NoteListView: View {
         return formatter
     }()
 
+    private var headerTitle: String {
+        let name = vault.vaultName ?? "All Notes"
+        return "\(name) (\(vault.notes.count))"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            LeveeHeader(title: "All Notes (\(library.notes.count))", palette: palette) {
+            LeveeHeader(title: headerTitle, palette: palette) {
+                CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
                 CircleIconButton(systemName: "ellipsis", palette: palette) {}
+            }
+
+            if let error = vault.errorMessage {
+                Text(error)
+                    .font(LeveeFont.snippet())
+                    .foregroundStyle(palette.accentText)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(library.notes) { note in
-                        NavigationLink(value: note.id) {
-                            NoteRow(note: note, palette: palette,
-                                    timestamp: Self.dateFormatter.string(from: note.modified))
+                    ForEach(vault.notes) { note in
+                        NavigationLink(value: note.path) {
+                            NoteRow(note: note,
+                                    palette: palette,
+                                    timestamp: note.modified.map { Self.dateFormatter.string(from: $0) } ?? "")
                         }
                         .buttonStyle(.plain)
                         Rectangle()
@@ -100,12 +115,32 @@ struct NoteListView: View {
                             .frame(height: 0.5)
                             .padding(.leading, 16)
                     }
+
+                    if vault.notes.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(vault.isDemo ? "Open your vault" : "No notes yet")
+                                .font(LeveeFont.listTitle())
+                                .foregroundStyle(palette.text)
+                            Text("Pick the folder that holds your Markdown files — an Obsidian vault in iCloud Drive works as it is.")
+                                .font(LeveeFont.snippet())
+                                .foregroundStyle(palette.secondaryText)
+                            Button("Choose folder") { isPickingFolder = true }
+                                .font(LeveeFont.listTitle())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: LeveeMetrics.cornerButton)
+                                    .fill(palette.accent))
+                        }
+                        .padding(20)
+                    }
                 }
                 .padding(.bottom, 120)
             }
+            .refreshable { vault.refresh() }
             .overlay(alignment: .bottomTrailing) {
                 Button {
-                    // M1: create a real file in the vault.
+                    _ = vault.createNote()
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 22, weight: .medium))
@@ -120,32 +155,56 @@ struct NoteListView: View {
             }
         }
         .background(palette.background)
-        .navigationDestination(for: String.self) { id in
-            EditorScreen(noteID: id, palette: palette)
+        .navigationDestination(for: String.self) { path in
+            if let note = vault.notes.first(where: { $0.path == path }) {
+                EditorScreen(note: note, palette: palette)
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .fileImporter(isPresented: $isPickingFolder,
+                      allowedContentTypes: [.folder],
+                      allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first { vault.open(url: url) }
+            case .failure(let error):
+                vault.errorMessage = "Ordner konnte nicht geöffnet werden: \(error.localizedDescription)"
+            }
+        }
+        .task { vault.restoreIfNeeded() }
     }
 }
 
 struct NoteRow: View {
-    let note: Note
+    let note: NoteSummary
     let palette: LeveePalette
     let timestamp: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(note.title)
-                .font(LeveeFont.listTitle())
-                .foregroundStyle(palette.text)
-                .lineLimit(1)
-            Text(note.snippet)
-                .font(LeveeFont.snippet())
-                .foregroundStyle(palette.secondaryText)
-                .lineLimit(2)
-            Text(timestamp)
-                .font(LeveeFont.meta())
-                .foregroundStyle(palette.tertiaryText)
-                .padding(.top, 2)
+            HStack(spacing: 6) {
+                Text(note.title)
+                    .font(LeveeFont.listTitle())
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                if note.isCloudPlaceholder {
+                    Image(systemName: "icloud.and.arrow.down")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.tertiaryText)
+                }
+            }
+            if !note.snippet.isEmpty {
+                Text(note.snippet)
+                    .font(LeveeFont.snippet())
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(2)
+            }
+            if !timestamp.isEmpty {
+                Text(timestamp)
+                    .font(LeveeFont.meta())
+                    .foregroundStyle(palette.tertiaryText)
+                    .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -157,34 +216,63 @@ struct NoteRow: View {
 // MARK: - Editor
 
 struct EditorScreen: View {
-    @EnvironmentObject private var library: NoteLibrary
+    @EnvironmentObject private var vault: VaultStore
     @EnvironmentObject private var settings: EditorSettings
+    @Environment(\.scenePhase) private var scenePhase
 
-    let noteID: String
+    let note: NoteSummary
     let palette: LeveePalette
+
+    @State private var text: String = ""
+    @State private var originalText: String = ""
+    @State private var loadedModified: Date?
+    @State private var didLoad = false
 
     var body: some View {
         VStack(spacing: 0) {
-            if let note = library.note(id: noteID) {
-                LeveeHeader(title: note.title, palette: palette) {
-                    CircleIconButton(systemName: "info.circle", palette: palette) {}
-                    CircleIconButton(systemName: "ellipsis", palette: palette) {}
-                }
-                MarkdownTextView(text: Binding(
-                    get: { library.note(id: noteID)?.text ?? "" },
-                    set: { library.update(id: noteID, text: $0) }
-                ),
-                hideActiveLineMarkers: settings.hideActiveLineMarkers,
-                palette: palette)
-                .background(palette.background)
-            } else {
-                Text("Note not found")
-                    .foregroundStyle(palette.secondaryText)
+            LeveeHeader(title: note.title, palette: palette) {
+                CircleIconButton(systemName: "info.circle", palette: palette) {}
+                CircleIconButton(systemName: "ellipsis", palette: palette) {}
             }
+            MarkdownTextView(text: $text,
+                             hideActiveLineMarkers: settings.hideActiveLineMarkers,
+                             palette: palette)
+                .background(palette.background)
         }
         .background(palette.background)
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .task { load() }
+        .onDisappear { saveIfNeeded() }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { saveIfNeeded() }
+        }
+    }
+
+    private func load() {
+        guard !didLoad else { return }
+        didLoad = true
+
+        if vault.isDemo {
+            text = DemoNotes.text(for: note.path)
+            originalText = text
+            return
+        }
+        // A note iCloud has not delivered yet is fetched on open, not while the
+        // list is built.
+        let snapshot = note.isCloudPlaceholder
+            ? vault.download(path: note.path)
+            : vault.snapshot(path: note.path)
+        if let snapshot {
+            text = snapshot.text
+            originalText = snapshot.text
+            loadedModified = snapshot.modified
+        }
+    }
+
+    private func saveIfNeeded() {
+        guard !vault.isDemo, text != originalText else { return }
+        _ = vault.save(text: text, path: note.path, expectedModified: loadedModified)
+        originalText = text
     }
 }
-

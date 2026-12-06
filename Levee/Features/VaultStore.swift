@@ -1,0 +1,220 @@
+import Foundation
+import SwiftUI
+import VaultKit
+
+/// A note row in the list.
+struct NoteSummary: Identifiable, Hashable {
+    let path: String
+    let title: String
+    let snippet: String
+    let modified: Date?
+    let isCloudPlaceholder: Bool
+
+    var id: String { path }
+}
+
+/// Owns the open vault.
+///
+/// The vault folder can live anywhere the document picker reaches — including
+/// **iCloud Drive**, which is the normal case for an Obsidian vault. Two
+/// consequences are handled here rather than in the views:
+///  - the folder is remembered as a security-scoped bookmark, never as a path;
+///  - refresh reuses entries whose modification date and size did not change,
+///    so a launch does not re-read the whole vault.
+@MainActor
+final class VaultStore: ObservableObject {
+    @Published private(set) var notes: [NoteSummary] = []
+    @Published private(set) var vaultName: String?
+    @Published private(set) var isDemo = true
+    @Published var errorMessage: String?
+
+    private var handle: VaultHandle?
+    private var store: FileStore?
+    private var index: NoteIndex?
+    private let bookmarks = BookmarkStore()
+    private var didRestore = false
+
+    // MARK: - Lifecycle
+
+    /// Restores the last vault once per launch.
+    func restoreIfNeeded() {
+        guard !didRestore else { return }
+        didRestore = true
+        guard let url = try? bookmarks.load(), let url else { return }
+        open(url: url)
+    }
+
+    /// Opens a folder chosen in the document picker (iCloud Drive, "On My
+    /// iPhone", a shared folder, …) and remembers it.
+    func open(url: URL) {
+        if let existing = handle { existing.endAccess() }
+
+        let newHandle = VaultHandle(url: url)
+        // A folder inside our own container has no scope; that is not an error.
+        newHandle.beginAccess()
+
+        handle = newHandle
+        store = FileStore(vault: newHandle)
+        vaultName = newHandle.displayName
+        isDemo = false
+        index = nil
+
+        try? bookmarks.save(url)
+        refresh()
+    }
+
+    func closeVault() {
+        handle?.endAccess()
+        handle = nil
+        store = nil
+        index = nil
+        vaultName = nil
+        isDemo = true
+        notes = DemoNotes.summaries
+        bookmarks.clear()
+    }
+
+    // MARK: - Listing
+
+    func refresh() {
+        guard let store else {
+            notes = DemoNotes.summaries
+            return
+        }
+        do {
+            let built = try NoteIndex.build(store: store, previous: index)
+            index = built
+            notes = built.entries.map {
+                NoteSummary(path: $0.path,
+                            title: $0.title,
+                            snippet: $0.snippet,
+                            modified: $0.modified,
+                            isCloudPlaceholder: $0.isCloudPlaceholder)
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = "Vault konnte nicht gelesen werden: \(error)"
+        }
+    }
+
+    // MARK: - Notes
+
+    func snapshot(path: String) -> NoteSnapshot? {
+        guard let store else { return nil }
+        return try? store.read(path: path)
+    }
+
+    /// Fetches an iCloud note that has not been downloaded yet. Returns the
+    /// note afterwards, or nil when it is still unavailable.
+    func download(path: String) -> NoteSnapshot? {
+        guard let store else { return nil }
+        _ = store.download(path: path)
+        return try? store.read(path: path)
+    }
+
+    @discardableResult
+    func save(text: String, path: String, expectedModified: Date?) -> SaveOutcome? {
+        guard let store else { return nil }
+        do {
+            let outcome = try store.save(text: text, to: path, expectedModified: expectedModified)
+            if case .unchanged = outcome { return outcome }
+            refresh()
+            return outcome
+        } catch FileStoreError.conflict {
+            errorMessage = "Die Notiz wurde inzwischen anderswo geändert."
+            return .conflict
+        } catch {
+            errorMessage = "Speichern fehlgeschlagen: \(error)"
+            return nil
+        }
+    }
+
+    @discardableResult
+    func createNote(named name: String = "Untitled") -> String? {
+        guard let store else { return nil }
+        var candidate = "\(name).md"
+        var counter = 2
+        while store.exists(path: candidate) {
+            candidate = "\(name) \(counter).md"
+            counter += 1
+        }
+        do {
+            try store.createNote(path: candidate, text: "# \(name)\n\n")
+            refresh()
+            return candidate
+        } catch {
+            errorMessage = "Notiz konnte nicht angelegt werden: \(error)"
+            return nil
+        }
+    }
+
+    /// Stores pasted/imported image bytes in `attachments/` and returns the
+    /// `![[…]]` snippet to insert.
+    func storeImage(data: Data, originalName: String?, fileExtension: String) -> String? {
+        guard let store else { return nil }
+        do {
+            let path = try store.storeAttachment(data: data,
+                                                 originalName: originalName,
+                                                 fileExtension: fileExtension,
+                                                 folder: Attachments.defaultFolder)
+            return Attachments.obsidianEmbed(path: path)
+        } catch {
+            errorMessage = "Bild konnte nicht gespeichert werden: \(error)"
+            return nil
+        }
+    }
+}
+
+/// Content shown before a vault is opened, so the app is never an empty box.
+enum DemoNotes {
+    static let summaries: [NoteSummary] = [
+        NoteSummary(path: "Welcome.md",
+                    title: "Welcome to Levee ✦",
+                    snippet: "A fast, focused home for your **Markdown** notes — the plain-text files you already keep in iCloud or on your device.",
+                    modified: Date(),
+                    isCloudPlaceholder: false),
+        NoteSummary(path: "Reading List.md",
+                    title: "Reading List 📚",
+                    snippet: "## Currently reading - [[The Order of Time]] — Carlo Rovelli",
+                    modified: Date().addingTimeInterval(-3600),
+                    isCloudPlaceholder: false)
+    ]
+
+    static let welcome = """
+    # Welcome to Levee ✦
+
+    A fast, focused home for your **Markdown** notes — the plain-text files you already keep in `iCloud` or on your device.
+
+    > Your notes are just text files. No account, no lock-in.
+
+    ## What you can do
+
+    - [x] Write in clean, live Markdown
+    - [x] Link ideas with [[Reading List]]
+    - [ ] Organize with #tags and folders
+
+    Ready when you are — tap the folder button to open your vault.
+    """
+
+    static let readingList = """
+    # Reading List 📚
+
+    ## Currently reading
+
+    - [[The Order of Time]] — Carlo Rovelli
+    - [[Four Thousand Weeks]] — Oliver Burkeman
+
+    ## Up next
+
+    | Title | Author | Genre |
+    | --- | --- | --- |
+    | Piranesi | Susanna Clarke | Fantasy |
+    | The Overstory | Richard Powers | Fiction |
+
+    #books #someday
+    """
+
+    static func text(for path: String) -> String {
+        path.contains("Reading") ? readingList : welcome
+    }
+}

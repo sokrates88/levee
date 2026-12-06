@@ -12,6 +12,22 @@ func check(_ condition: Bool, _ message: String) {
     }
 }
 
+/// `Data.contains(Data)` needs macOS 13; the probe also runs on 12.
+func dataContains(_ data: Data, _ needle: [UInt8]) -> Bool {
+    let hay = [UInt8](data)
+    guard !needle.isEmpty, hay.count >= needle.count else { return false }
+    var i = 0
+    while i <= hay.count - needle.count {
+        if hay[i] == needle[0] {
+            var j = 1
+            while j < needle.count, hay[i + j] == needle[j] { j += 1 }
+            if j == needle.count { return true }
+        }
+        i += 1
+    }
+    return false
+}
+
 func checkEqual<T: Equatable>(_ actual: T, _ expected: T, _ message: String) {
     checks += 1
     if actual != expected {
@@ -159,6 +175,158 @@ do {
     checkEqual(Attachments.obsidianEmbed(path: "attachments/a.png", width: 300),
                "![[attachments/a.png|300]]", "embed with width")
     checkEqual(Attachments.vaultPath(fileName: "a.png"), "attachments/a.png", "default folder")
+}
+
+// MARK: - Vault: tree, store, conflicts, attachments
+
+do {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("levee-probe-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let vault = VaultHandle(url: root)
+    let store = FileStore(vault: vault)
+
+    // create + read
+    try store.createNote(path: "notes/Welcome.md", text: "# Welcome\n\nHello **world**.\n")
+    check(store.exists(path: "notes/Welcome.md"), "note created")
+    let first = try store.read(path: "notes/Welcome.md")
+    checkEqual(first.text, "# Welcome\n\nHello **world**.\n", "note read back verbatim")
+
+    // unchanged save must not touch the file
+    let outcome = try store.save(text: first.text, to: "notes/Welcome.md", expectedModified: first.modified)
+    checkEqual(outcome, .unchanged, "identical text is not written")
+
+    // edit through the frontmatter splice, then save
+    let withProperty = Frontmatter.setting("status", to: "active", in: first.text)
+    let second = try store.save(text: withProperty, to: "notes/Welcome.md", expectedModified: first.modified)
+    switch second {
+    case .written:
+        check(true, "edit written")
+    default:
+        check(false, "edit should have been written, got \(second)")
+    }
+    let reread = try store.read(path: "notes/Welcome.md")
+    check(reread.text.contains("status: active"), "frontmatter key present on disk")
+    check(reread.text.hasSuffix("Hello **world**.\n"), "body untouched by the splice")
+
+    // conflict: the file changed underneath us
+    try "# Changed elsewhere\n".write(to: root.appendingPathComponent("notes/Welcome.md"),
+                                     atomically: true, encoding: .utf8)
+    var conflicted = false
+    do {
+        _ = try store.save(text: "stale", to: "notes/Welcome.md", expectedModified: reread.modified)
+    } catch FileStoreError.conflict {
+        conflicted = true
+    } catch {
+        check(false, "unexpected error \(error)")
+    }
+    check(conflicted, "concurrent write is reported as a conflict")
+
+    // CRLF survives a store round trip
+    try store.createNote(path: "crlf.md", text: "# A\r\n\r\nText\r\n")
+    let crlfSnapshot = try store.read(path: "crlf.md")
+    checkEqual(crlfSnapshot.document.lineEnding, "\r\n", "CRLF detected through the store")
+    let edited = try store.save(text: crlfSnapshot.text + "More\r\n",
+                                to: "crlf.md",
+                                expectedModified: crlfSnapshot.modified)
+    if case .written = edited { check(true, "CRLF edit written") } else { check(false, "CRLF edit not written") }
+    let bytes = try Data(contentsOf: root.appendingPathComponent("crlf.md"))
+    check(dataContains(bytes, [0x0D, 0x0A]), "CRLF kept after edit")
+    // The real invariant: every LF is part of a CRLF, and no bare CR is left.
+    do {
+        let raw = [UInt8](bytes)
+        var bareLF = 0
+        var bareCR = 0
+        for (index, byte) in raw.enumerated() {
+            if byte == 0x0A, index == 0 || raw[index - 1] != 0x0D { bareLF += 1 }
+            if byte == 0x0D, index + 1 >= raw.count || raw[index + 1] != 0x0A { bareCR += 1 }
+        }
+        check(bareLF == 0, "no bare LF introduced (\(bareLF))")
+        check(bareCR == 0, "no bare CR left behind (\(bareCR))")
+    }
+
+    // path safety
+    var escaped = false
+    do { _ = try store.read(path: "../outside.md") } catch { escaped = true }
+    check(escaped, "paths outside the vault are rejected")
+
+    // attachments
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+    let a = try store.storeAttachment(data: Data([0x89, 0x50]), originalName: "Foto.PNG",
+                                      fileExtension: "png", date: date,
+                                      timeZone: TimeZone(identifier: "Europe/Berlin")!)
+    let b = try store.storeAttachment(data: Data([0x89, 0x50]), originalName: "Foto.PNG",
+                                      fileExtension: "png", date: date,
+                                      timeZone: TimeZone(identifier: "Europe/Berlin")!)
+    check(a.hasPrefix("attachments/"), "attachment goes to attachments/, got \(a)")
+    check(a != b, "second attachment with the same name gets a counter")
+    check(FileManager.default.fileExists(atPath: root.appendingPathComponent(a).path),
+          "attachment bytes exist on disk")
+
+    // tree
+    try store.createNote(path: ".obsidian/workspace.md", text: "# hidden\n")
+    try store.createNote(path: "attachments/notes-should-not-count.md", text: "x\n")
+    let paths = try VaultTree.notePaths(root: root)
+    check(paths.contains("notes/Welcome.md"), "tree finds the note")
+    check(!paths.contains { $0.hasPrefix(".obsidian") }, "tree skips .obsidian")
+    check(!paths.contains { $0.hasPrefix("attachments") }, "tree skips attachments")
+
+    // index
+    try store.createNote(path: "notes/Linker.md", text: "# Linker\n\nSee [[Welcome]]. #books\n")
+    let index = try NoteIndex.build(store: store)
+    checkEqual(index.entries.count, paths.count + 1, "index covers every note")
+    checkEqual(index.backlinks(to: "notes/Welcome.md").map(\.path), ["notes/Linker.md"], "backlink found")
+    checkEqual(NoteIndex.tags(in: "# one\n\ntext #books and #work/misc\n```\n#notatag\n```\n"),
+               ["books", "work/misc"], "tags ignore headings and fenced code")
+    // iCloud: an evicted note is a hidden placeholder on disk and must still
+    // appear in the tree, without a duplicate when the file is downloaded.
+    try Data("# Cloud note\n".utf8).write(to: root.appendingPathComponent(".Cloud.md.icloud"))
+    let cloudPaths = try VaultTree.notePaths(root: root)
+    check(cloudPaths.contains("Cloud.md"), "evicted iCloud note is listed")
+    checkEqual(cloudPaths.filter { $0 == "Cloud.md" }.count, 1, "no duplicate for a placeholder")
+
+    // The index must list the evicted note without reading it (no mass download).
+    let cloudIndex = try NoteIndex.build(store: store)
+    let cloudEntry = cloudIndex.entries.first { $0.path == "Cloud.md" }
+    check(cloudEntry != nil, "evicted note appears in the index")
+    checkEqual(cloudEntry?.isCloudPlaceholder, true, "entry is marked as a placeholder")
+    checkEqual(cloudEntry?.snippet, "", "placeholder has no snippet (body not downloaded)")
+    checkEqual(cloudEntry?.title, "Cloud", "placeholder title falls back to the file name")
+    checkEqual(CloudFiles.realName(forPlaceholder: ".Note.md.icloud"), "Note.md", "placeholder name mapping")
+    checkEqual(CloudFiles.realName(forPlaceholder: "Note.md"), nil, "normal names are not placeholders")
+    checkEqual(CloudFiles.realName(forPlaceholder: ".hidden"), nil, "plain dotfiles are not placeholders")
+    check(!CloudFiles.isPlaceholder("attachments/a.png.icloud"), "suffix alone is not a placeholder")
+
+    checkEqual(VaultTree.title(of: "---\ntitle: x\n---\n# Real Title\n", path: "a.md"),
+               "Real Title", "title from heading")
+    checkEqual(VaultTree.title(of: "just text", path: "folder/My Note.md"),
+               "My Note", "title falls back to the file name")
+}
+
+// MARK: - Bookmarks
+
+do {
+    let defaults = UserDefaults(suiteName: "levee.probe.\(UUID().uuidString)")!
+    let store = BookmarkStore(defaults: defaults, key: "vault")
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("levee-bookmark-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    check(!store.hasStoredVault, "no bookmark before saving")
+    do {
+        try store.save(root)
+        check(store.hasStoredVault, "bookmark stored")
+        let resolved = try store.load()
+        checkEqual(resolved?.standardizedFileURL.path, root.standardizedFileURL.path,
+                   "bookmark resolves back to the folder")
+    } catch {
+        check(false, "bookmark round trip failed: \(error)")
+    }
+    store.clear()
+    check(!store.hasStoredVault, "bookmark cleared")
 }
 
 print("")

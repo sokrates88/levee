@@ -1,16 +1,15 @@
 import SwiftUI
-import VaultKit
 
 @main
 struct LeveeApp: App {
     @StateObject private var settings = EditorSettings()
-    @StateObject private var library = NoteLibrary()
+    @StateObject private var vault = VaultStore()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(settings)
-                .environmentObject(library)
+                .environmentObject(vault)
                 .tint(LeveeColor.accent)
                 .preferredColorScheme(nil)
         }
