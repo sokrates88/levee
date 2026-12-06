@@ -37,8 +37,13 @@ public enum DocumentScanner {
     public static func scan(_ text: String) -> ScannedDocument {
         let lines = BlockScanner.scan(text)
         var tokens: [Token] = []
+        // Row index inside the current table, reset when a non-table line comes.
+        var tableRow = 0
 
         for line in lines {
+            if line.kind != .tableHeader, line.kind != .tableRow, line.kind != .tableDelimiter {
+                tableRow = 0
+            }
             let raw = (text as NSString).substring(with: line.range)
 
             if let marker = line.markerRange, marker.length > 0 {
@@ -80,6 +85,13 @@ public enum DocumentScanner {
                 tokens.append(Token(kind: .codeContent(language: nil), range: line.range))
             case .frontmatterBody:
                 tokens.append(Token(kind: .frontmatterContent, range: line.range))
+            case .tableHeader, .tableRow:
+                for (column, cell) in TableCells.parse(line: raw).enumerated() where cell.length > 0 {
+                    tokens.append(Token(kind: .tableCell(row: tableRow, column: column),
+                                        range: NSRange(location: line.range.location + cell.location,
+                                                       length: cell.length)))
+                }
+                tableRow += 1
             default:
                 break
             }

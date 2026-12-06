@@ -1,55 +1,84 @@
 # Levee — Status
 
-Last checkpoint: 2026-12-06 (M0 scaffold)
+Last checkpoint: 2026-12-06, 05:10 CET (M0 + M1 vault layer)
 
-## Verified locally
+## Verified
 
-Run `./scripts/verify-local.sh` — 61 checks, all green on a bare Command Line
-Tools install (no Xcode, no XCTest).
+### Locally — `./scripts/verify-local.sh` → 99 checks, all green
 
-- **MarkdownCore**: block/inline scanning, marker ranges, `MarkerVisibility`
-  (default ON hides markers on the caret line), no overlapping styled spans,
-  76 800 chars scanned in 0.13 s.
-- **VaultKit**: byte-identical round trip over 4 fixtures (plain, Obsidian,
-  tricky, CRLF), UTF-8 BOM and Latin-1 byte preservation, frontmatter splice
-  keeps comments and the body, wikilink parsing, path resolution, attachment
-  naming.
+Runs on a bare Command Line Tools install (no Xcode, no XCTest).
 
-## Not verified
+- **MarkdownCore** (25 checks): block + inline scanning, marker ranges,
+  `MarkerVisibility` (default ON hides markers on the caret line), no
+  overlapping *inline* spans (block containers may contain them), 76 800
+  characters scanned in ~0.13 s.
+- **VaultKit** (74 checks): byte-identical round trip over 4 fixtures, UTF-8
+  BOM / Latin-1 / CRLF preservation, frontmatter splice that keeps comments and
+  body, wikilink parsing, path resolution, attachment naming and de-duplication,
+  vault tree rules, `.obsidian` and `attachments/` excluded from notes,
+  iCloud placeholder handling, title/snippet/tag/backlink index, store
+  create/read/save/unchanged/conflict, CRLF survives a store round trip, paths
+  outside the vault are rejected, bookmarks save/resolve/clear.
 
-- **The app target never compiled.** This machine has no Xcode and no iOS SDK
-  (macOS 12.7.6, 1.8 GB free). `Levee/*` is unbuilt Swift; first compile
-  happens in CI.
-- No simulator run, no screenshots, no touch/IME behaviour observed.
-- `Levee.xcodeproj` is hand-written (objectVersion 77, file-system-synchronized
-  group). It has been syntax-checked with `plutil` only.
+### In CI — all three jobs green
+
+`swift test` for both packages, simulator build, unsigned device archive, and a
+`levee-unsigned-ipa` artifact for SideStore. **The app target compiles.**
+
+## Not verified (important)
+
+- **Nothing has run.** No simulator launch, no screenshot, no tap, no typing,
+  no IME. CI proves the code compiles and links, not that it feels right.
+- **iCloud was never exercised end to end.** The placeholder, coordination and
+  bookmark code is written against Apple's documented behaviour and unit-tested
+  with local folders; the real iCloud drive path needs a device or simulator
+  with a signed-in account.
+- The design tokens are read off thumbnails, not measured. Expect a calibration
+  pass once the app can be seen.
 
 ## What exists
 
 ```
-Levee/                      app target (SwiftUI shell + TextKit 2 editor)
+Levee/
   LeveeApp.swift            entry point, EditorSettings (hideActiveLineMarkers = true)
-  RootView.swift            note list, header, editor screen
-  DesignSystem/Tokens.swift colours, type scale, metrics from the spec
-  Editor/MarkdownTextView.swift   UIViewRepresentable over UITextView (TextKit 2)
+  RootView.swift            header, note list with folder picker, editor screen
+  DesignSystem/Tokens.swift colours, type scale, metrics
+  Editor/MarkdownTextView.swift   UITextView (TextKit 2) + attribute rendering
   Editor/MarkdownRenderer.swift   tokens → attributes, marker collapsing
-  Features/NoteLibrary.swift       in-memory notes (vault I/O = M1)
+  Features/VaultStore.swift       vault state, iCloud open/restore, demo fallback
 Packages/MarkdownCore/      scanner, tokens, marker visibility (+ probe)
-Packages/VaultKit/          document model, frontmatter, wikilinks, paths (+ probe)
-Fixtures/                   (empty; package fixtures live under VaultKit/Tests)
+Packages/VaultKit/          document model, frontmatter, wikilinks, paths,
+                            attachments, vault access, tree, store, index,
+                            iCloud coordination (+ probe)
 scripts/verify-local.sh     bare-machine verification
-.github/workflows/ios.yml   swift test ×2, simulator build, unsigned IPA
+.github/workflows/ios.yml   swift test ×2, simulator build, archive, IPA
 ```
 
-## Next (M1: vault)
+## iCloud behaviour (the part that matters for your vault)
 
-1. Security-scoped bookmark store (picker, stale-bookmark refresh).
-2. Vault tree + atomic writes through `MarkdownDocument`.
-3. Replace `NoteLibrary` with the file-backed store; keep the views unchanged.
-4. Wire attachment saving into `attachments/` and `![[…]]` insertion.
+- The vault folder is opened through the document picker (`UTType.folder`),
+  which reaches **iCloud Drive**; the chosen folder is stored as a
+  security-scoped bookmark, never as a path.
+- Reads go through `NSFileCoordinator`; writes use `.forReplacing` and are
+  atomic, so iCloud receives a complete file.
+- A note iCloud has evicted appears as `.<name>.md.icloud` and is still listed
+  (with an iCloud badge). It is downloaded **when opened**, not while the list
+  is built — opening the app never pulls the whole vault.
+- The index reuses entries whose modification date and size did not change.
 
-## Known gaps in the scanner
+## Next
 
-- Nested emphasis inside strong (e.g. `**bold _and italic_**`) is not split.
-- Setext headings (`Title` + `===`) are treated as paragraph + thematic break.
-- Table cell tokens are not emitted yet (needed for the cell editor).
+1. Table support: `tableCell` tokens, then the cell editor.
+2. Image insertion: paste, photo picker, drag & drop → `attachments/` + `![[…]]`.
+3. Wikilink navigation and autocomplete.
+4. On-device pass: iCloud vault, typing latency, marker hiding feel, German +
+   Chinese IME.
+5. Design calibration against the reference screenshots.
+
+## Known gaps
+
+- Nested emphasis inside strong is not split (`**bold _and italic_**`).
+- Setext headings are treated as paragraph + thematic break.
+- Editor saves on leaving the screen and on backgrounding, not continuously.
+- New notes are created in the vault root, and the list does not navigate to
+  them automatically.

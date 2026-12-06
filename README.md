@@ -10,6 +10,20 @@ editing and Obsidian-compatible vaults.
 - Attachments go to `attachments/` in the vault root and are embedded as
   `![[bild.png]]` / `![alt](attachments/bild.png)`.
 
+## Your Obsidian vault in iCloud Drive
+
+Levee does not own your notes; it opens the folder they are already in.
+
+1. Tap the folder button (top right) → **iCloud Drive** → your vault folder.
+2. The folder is remembered as a security-scoped bookmark; it reopens on the
+   next launch without asking again.
+3. Edits are written straight back to the file through `NSFileCoordinator`, so
+   iCloud syncs them like any other app's change.
+
+Notes still stored in the cloud (shown as `.<name>.md.icloud` before download)
+are listed with a small iCloud badge and downloaded when you open them — the
+list never pulls the whole vault down.
+
 ## Layout
 
 | Path | What |

@@ -93,6 +93,18 @@ public enum BlockScanner {
             result.append(line)
             index = end
         }
+
+        // A table's first row is its header, which the line-by-line pass
+        // cannot know: it only becomes a header because a delimiter follows.
+        for position in result.indices where result[position].kind == .tableDelimiter {
+            let previous = position - 1
+            guard previous >= 0, result[previous].kind == .tableRow else { continue }
+            let row = result[previous]
+            result[previous] = BlockLine(range: row.range,
+                                         kind: .tableHeader,
+                                         markerRange: row.markerRange,
+                                         contentRange: row.contentRange)
+        }
         return result
     }
 

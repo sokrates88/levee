@@ -120,7 +120,37 @@ do {
 
 do {
     let doc = DocumentScanner.scan("| a | b |\n| --- | --- |\n| 1 | 2 |\n")
-    checkEqual(doc.lines.map(\.kind), [.tableRow, .tableDelimiter, .tableRow], "table lines")
+    checkEqual(doc.lines.map(\.kind), [.tableHeader, .tableDelimiter, .tableRow], "table lines")
+}
+
+// MARK: - Table cells (the cell editor edits exactly one range)
+
+do {
+    let text = "| Feature | Levee |\n| --- | ---: |\n| `a|b` | **yes** |\n"
+    let doc = DocumentScanner.scan(text)
+    let cells = doc.tokens.compactMap { token -> (Int, Int, NSRange)? in
+        if case let .tableCell(row, column) = token.kind { return (row, column, token.range) }
+        return nil
+    }
+    let ns = text as NSString
+    // Only content rows carry cells; the |---| delimiter row does not.
+    checkEqual(cells.count, 4, "two content rows, two cells each")
+    if cells.count == 4 {
+        checkEqual(ns.substring(with: cells[0].2), "Feature", "header cell trimmed")
+        checkEqual(ns.substring(with: cells[1].2), "Levee", "second header cell")
+        checkEqual(cells[2].0, 1, "second physical row is row 1")
+        checkEqual(ns.substring(with: cells[2].2), "`a|b`", "escaped pipe inside code stays in its cell")
+        checkEqual(ns.substring(with: cells[3].2), "**yes**", "inline markup is part of the cell range")
+    }
+    check(doc.tokens.contains { if case .strongText = $0.kind { return true }; return false },
+          "inline styling still applies inside a cell")
+}
+
+do {
+    let ranges = TableCells.parse(line: "a | b")
+    checkEqual(ranges.count, 2, "row without outer pipes")
+    checkEqual(TableCells.parse(line: "| only |").count, 1, "single cell row")
+    checkEqual(TableCells.parse(line: "").count, 0, "empty line has no cells")
 }
 
 do {

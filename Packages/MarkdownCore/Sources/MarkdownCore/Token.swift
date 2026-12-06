@@ -87,7 +87,7 @@ public struct Token: Equatable {
     public var isContainer: Bool {
         switch kind {
         case .headingContent, .listContent, .quoteContent, .calloutKind,
-             .codeContent, .frontmatterContent, .checkbox:
+             .codeContent, .frontmatterContent, .checkbox, .tableCell:
             return true
         default:
             return false

@@ -32,6 +32,14 @@ jobs:
         working-directory: ${{ matrix.package }}
         run: swift test
 
+      - name: Probe (the same invariants without XCTest)
+        working-directory: ${{ matrix.package }}
+        run: |
+          case "${{ matrix.package }}" in
+            *MarkdownCore*) swift run -c release markdown-probe ;;
+            *) swift run -c release vault-probe ;;
+          esac
+
   app:
     name: App (build, archive, IPA)
     runs-on: macos-15
