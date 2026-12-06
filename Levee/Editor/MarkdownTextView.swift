@@ -14,10 +14,17 @@ struct MarkdownTextView: UIViewRepresentable {
     @Binding var text: String
     var hideActiveLineMarkers: Bool
     var palette: LeveePalette
+    /// Text to insert at the caret (image embeds from the photo picker).
+    var pendingInsert: Binding<String?>
+    /// Saves pasted/dropped image bytes and returns the Markdown to insert,
+    /// or nil when no vault is open.
+    var onImage: (Data, String?) -> String?
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView(usingTextLayoutManager: true)
+        let view = PasteAwareTextView(usingTextLayoutManager: true)
+        view.onImage = onImage
         view.delegate = context.coordinator
+        view.addInteraction(UIDropInteraction(delegate: context.coordinator))
         view.backgroundColor = .clear
         view.textContainerInset = UIEdgeInsets(top: 12,
                                                left: LeveeMetrics.screenMargin,
@@ -35,24 +42,67 @@ struct MarkdownTextView: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
+        (view as? PasteAwareTextView)?.onImage = onImage
         if view.text != text {
             view.text = text
         }
         context.coordinator.apply(to: view, text: text,
                                   hideActiveLineMarkers: hideActiveLineMarkers,
                                   palette: palette)
+
+        if let insertion = pendingInsert.wrappedValue {
+            pendingInsert.wrappedValue = nil
+            context.coordinator.insert(insertion, into: view)
+        }
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIDropInteractionDelegate {
         var parent: MarkdownTextView
         private var lastCaret: Int = 0
 
         init(parent: MarkdownTextView) {
             self.parent = parent
+        }
+
+        // MARK: Insertion (picker embeds, dropped images)
+
+        func insert(_ string: String, into textView: UITextView) {
+            let range = textView.selectedRange
+            guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+                  let end = textView.position(from: start, offset: range.length),
+                  let textRange = textView.textRange(from: start, to: end) else {
+                textView.text += string
+                parent.text = textView.text
+                return
+            }
+            textView.replace(textRange, withText: string)
+            parent.text = textView.text
+            apply(to: textView, text: textView.text,
+                  hideActiveLineMarkers: parent.hideActiveLineMarkers,
+                  palette: parent.palette)
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+            session.hasItemsConforming(toTypeIdentifiers: ["public.image"])
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+            UIDropProposal(operation: .copy)
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+            guard let view = interaction.view as? UITextView,
+                  let provider = session.items.first?.itemProvider else { return }
+            ImageIngest.load(from: provider) { [weak self, weak view] data in
+                guard let self, let view, let data else { return }
+                if let markdown = self.parent.onImage(data, nil) {
+                    self.insert("\n\(markdown)\n", into: view)
+                }
+            }
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -95,6 +145,32 @@ struct MarkdownTextView: UIViewRepresentable {
                 textView.selectedRange = selection
             }
             textView.typingAttributes = MarkdownRenderer.baseAttributes(palette: palette)
+        }
+    }
+}
+
+/// Plain `UITextView`, except that pasting an image stores it in the vault and
+/// inserts the embed instead of dropping a bitmap into a text buffer.
+final class PasteAwareTextView: UITextView {
+    var onImage: ((Data, String?) -> String?)?
+
+    override func paste(_ sender: Any?) {
+        guard let onImage, let image = ImageIngest.imageFromPasteboard() else {
+            super.paste(sender)
+            return
+        }
+        guard let markdown = onImage(image.data, image.name) else {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
+        let insertion = "\n\(markdown)\n"
+        if let range = selectedTextRange {
+            replace(range, withText: insertion)
+        } else {
+            text += insertion
+        }
+        if let delegate {
+            delegate.textViewDidChange?(self)
         }
     }
 }

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import VaultKit
@@ -227,16 +228,26 @@ struct EditorScreen: View {
     @State private var originalText: String = ""
     @State private var loadedModified: Date?
     @State private var didLoad = false
+    @State private var pendingInsert: String?
+    @State private var photoItem: PhotosPickerItem?
 
     var body: some View {
         VStack(spacing: 0) {
             LeveeHeader(title: note.title, palette: palette) {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(width: LeveeMetrics.circleButton, height: LeveeMetrics.circleButton)
+                        .background(Circle().fill(palette.field))
+                }
                 CircleIconButton(systemName: "info.circle", palette: palette) {}
-                CircleIconButton(systemName: "ellipsis", palette: palette) {}
             }
             MarkdownTextView(text: $text,
                              hideActiveLineMarkers: settings.hideActiveLineMarkers,
-                             palette: palette)
+                             palette: palette,
+                             pendingInsert: $pendingInsert,
+                             onImage: storeImage)
                 .background(palette.background)
         }
         .background(palette.background)
@@ -247,6 +258,26 @@ struct EditorScreen: View {
         .onChange(of: scenePhase) { phase in
             if phase != .active { saveIfNeeded() }
         }
+        .onChange(of: photoItem) { item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    if let embed = storeImage(data, nil) {
+                        pendingInsert = "\n\(embed)\n"
+                    }
+                }
+                photoItem = nil
+            }
+        }
+    }
+
+    /// Writes the bytes into the vault's attachments folder and returns the
+    /// `![[…]]` embed to insert. Returns nil when nothing could be stored, so
+    /// nothing is inserted into the text.
+    private func storeImage(_ data: Data, _ name: String?) -> String? {
+        vault.storeImage(data: data,
+                         originalName: name,
+                         fileExtension: ImageIngest.fileExtension(for: data))
     }
 
     private func load() {

@@ -153,7 +153,10 @@ final class VaultStore: ObservableObject {
     /// Stores pasted/imported image bytes in `attachments/` and returns the
     /// `![[…]]` snippet to insert.
     func storeImage(data: Data, originalName: String?, fileExtension: String) -> String? {
-        guard let store else { return nil }
+        guard let store else {
+            errorMessage = "Öffne zuerst einen Vault, dann lassen sich Bilder ablegen."
+            return nil
+        }
         do {
             let path = try store.storeAttachment(data: data,
                                                  originalName: originalName,
