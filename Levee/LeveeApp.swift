@@ -20,6 +20,25 @@ struct LeveeApp: App {
 /// Editor preferences. `hideActiveLineMarkers` is on by default: Levee is a
 /// pure WYSIWYG editor unless the user turns the behaviour off.
 final class EditorSettings: ObservableObject {
-    @AppStorage("editor.hideActiveLineMarkers") var hideActiveLineMarkers: Bool = true
-    @AppStorage("editor.attachmentFolder") var attachmentFolder: String = Attachments.defaultFolder
+    private enum Key {
+        static let hideActiveLineMarkers = "editor.hideActiveLineMarkers"
+        static let attachmentFolder = "editor.attachmentFolder"
+    }
+
+    private let defaults: UserDefaults
+
+    @Published var hideActiveLineMarkers: Bool {
+        didSet { defaults.set(hideActiveLineMarkers, forKey: Key.hideActiveLineMarkers) }
+    }
+
+    @Published var attachmentFolder: String {
+        didSet { defaults.set(attachmentFolder, forKey: Key.attachmentFolder) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        // No stored value means a fresh install: markers are hidden.
+        self.hideActiveLineMarkers = defaults.object(forKey: Key.hideActiveLineMarkers) as? Bool ?? true
+        self.attachmentFolder = defaults.string(forKey: Key.attachmentFolder) ?? Attachments.defaultFolder
+    }
 }

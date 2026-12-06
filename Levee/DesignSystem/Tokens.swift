@@ -42,6 +42,7 @@ struct LeveePalette {
     let tertiaryText: Color
     let hairline: Color
     let accent: Color
+    let accentText: Color
     let link: Color
 
     static func current(_ scheme: ColorScheme) -> LeveePalette {
@@ -53,6 +54,7 @@ struct LeveePalette {
                            tertiaryText: LeveeColor.darkInkTertiary,
                            hairline: LeveeColor.darkHairline,
                            accent: LeveeColor.darkAccent,
+                           accentText: LeveeColor.darkAccent,
                            link: LeveeColor.darkLink)
             : LeveePalette(background: LeveeColor.paper,
                            field: LeveeColor.field,
@@ -61,6 +63,7 @@ struct LeveePalette {
                            tertiaryText: LeveeColor.inkTertiary,
                            hairline: LeveeColor.hairline,
                            accent: LeveeColor.accent,
+                           accentText: LeveeColor.accentText,
                            link: LeveeColor.link)
     }
 }

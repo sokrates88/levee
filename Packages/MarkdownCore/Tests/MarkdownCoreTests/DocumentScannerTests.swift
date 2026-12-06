@@ -66,17 +66,22 @@ final class DocumentScannerTests: XCTestCase {
         [[Note#Heading|Alias]] and #tag
         """
         let doc = scan(sample)
-        var occupied = [Bool](repeating: false, count: (sample as NSString).length)
-        for token in doc.tokens where token.range.length > 0 {
-            XCTAssertLessThanOrEqual(NSMaxRange(token.range), occupied.count,
+        // A marker and the span it belongs to may cover the same characters
+        // (an image and its `![[…]]` syntax are the same range by design).
+        // Two conflicting *content* spans over one character would be a bug.
+        var owners = [Int](repeating: -1, count: (sample as NSString).length)
+        for (index, token) in doc.tokens.enumerated() where token.range.length > 0 {
+            XCTAssertLessThanOrEqual(NSMaxRange(token.range), owners.count,
                                      "token out of bounds: \(token)")
+            guard NSMaxRange(token.range) <= owners.count else { continue }
             for i in token.range.location..<NSMaxRange(token.range) {
-                // Styled spans and their markers may report the same range
-                // (e.g. image + its syntax); everything else must be disjoint.
-                if occupied[i] {
-                    XCTAssertTrue(token.isMarker || token.isStyledSpan)
+                let previous = owners[i]
+                if previous >= 0, previous != index {
+                    let other = doc.tokens[previous]
+                    XCTAssertTrue(token.isMarker || other.isMarker,
+                                  "overlap between \(token.kind) and \(other.kind)")
                 }
-                occupied[i] = true
+                owners[i] = index
             }
         }
     }
