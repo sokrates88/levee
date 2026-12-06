@@ -1,0 +1,16 @@
+.DS_Store
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.swiftpm/
+.build/
+Packages/*/.build/
+*.xcarchive
+*.ipa
+
+# Local reference material, not part of the project
+solo md (github repo)/
+levity png/
+threads/
+.freebuff/
