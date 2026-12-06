@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import MarkdownCore
 
@@ -9,13 +10,18 @@ import MarkdownCore
 ///     are hidden.
 enum MarkdownRenderer {
 
+    /// Attributes need a `UIColor`. A SwiftUI `Color` reaches CoreText as an
+    /// opaque `__SwiftValue` and crashes the layout when it is asked for a
+    /// `CGColor`, so every palette colour is converted here, once.
+    private static func color(_ color: Color) -> UIColor { UIColor(color) }
+
     static func baseAttributes(palette: LeveePalette) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineHeightMultiple = LeveeMetrics.bodyLineHeight
         paragraph.paragraphSpacing = 12
         return [
             .font: UIFont.systemFont(ofSize: 16),
-            .foregroundColor: palette.text,
+            .foregroundColor: color(palette.text),
             .paragraphStyle: paragraph
         ]
     }
@@ -141,33 +147,33 @@ enum MarkdownRenderer {
             return [.strikethroughStyle: NSUnderlineStyle.single.rawValue]
 
         case .highlightText:
-            return [.backgroundColor: palette.accent.opacity(0.28)]
+            return [.backgroundColor: color(palette.accent).withAlphaComponent(0.28)]
 
         case .inlineCode:
             return [.font: UIFont.monospacedSystemFont(ofSize: 14, weight: .regular),
-                    .backgroundColor: palette.field]
+                    .backgroundColor: color(palette.field)]
 
         case .linkText, .wikilink:
-            return [.foregroundColor: palette.link,
+            return [.foregroundColor: color(palette.link),
                     .underlineStyle: NSUnderlineStyle.single.rawValue]
 
         case .tag:
-            return [.foregroundColor: palette.accentText]
+            return [.foregroundColor: color(palette.accentText)]
 
         case .codeContent:
             return [.font: UIFont.monospacedSystemFont(ofSize: 13, weight: .regular),
-                    .backgroundColor: palette.field]
+                    .backgroundColor: color(palette.field)]
 
         case .frontmatterContent:
             return [.font: UIFont.monospacedSystemFont(ofSize: 12.5, weight: .regular),
-                    .foregroundColor: palette.secondaryText]
+                    .foregroundColor: color(palette.secondaryText)]
 
         case .calloutKind:
-            return [.foregroundColor: palette.accentText,
+            return [.foregroundColor: color(palette.accentText),
                     .font: UIFont.systemFont(ofSize: 15, weight: .semibold)]
 
         case .quoteContent:
-            return [.foregroundColor: palette.secondaryText]
+            return [.foregroundColor: color(palette.secondaryText)]
 
         default:
             return [:]
