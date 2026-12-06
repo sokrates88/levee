@@ -117,7 +117,18 @@ final class DocumentScannerTests: XCTestCase {
 
     func testTableLines() {
         let doc = scan("| a | b |\n| --- | --- |\n| 1 | 2 |\n")
-        XCTAssertEqual(doc.lines.map(\.kind), [.tableRow, .tableDelimiter, .tableRow])
+        // The first row is a header only because a delimiter follows it.
+        XCTAssertEqual(doc.lines.map(\.kind), [.tableHeader, .tableDelimiter, .tableRow])
+    }
+
+    func testTableCellRanges() {
+        let text = "| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+        let doc = scan(text)
+        let cells = doc.tokens.compactMap { token -> String? in
+            guard case .tableCell = token.kind else { return nil }
+            return (text as NSString).substring(with: token.range)
+        }
+        XCTAssertEqual(cells, ["a", "b", "1", "2"])
     }
 
     func testFrontmatterLinesAreLiteral() {
