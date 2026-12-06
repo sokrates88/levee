@@ -1,14 +1,14 @@
 # Levee — Status
 
-Last checkpoint: 2026-12-06, 06:05 CET (M0 + M1 vault layer + editing features)
+Last checkpoint: 2026-12-06, 09:35 CET (first screenshots of the app running; three bugs found and fixed)
 
 ## Verified
 
-### Locally — `./scripts/verify-local.sh` → 99 checks, all green
+### Locally — `./scripts/verify-local.sh` → 109 checks, all green
 
 Runs on a bare Command Line Tools install (no Xcode, no XCTest).
 
-- **MarkdownCore** (25 checks): block + inline scanning, marker ranges,
+- **MarkdownCore** (35 checks): block + inline scanning, marker ranges,
   `MarkerVisibility` (default ON hides markers on the caret line), no
   overlapping *inline* spans (block containers may contain them), 76 800
   characters scanned in ~0.13 s.
@@ -20,15 +20,34 @@ Runs on a bare Command Line Tools install (no Xcode, no XCTest).
   create/read/save/unchanged/conflict, CRLF survives a store round trip, paths
   outside the vault are rejected, bookmarks save/resolve/clear.
 
-### In CI — all three jobs green
+### In CI — all four jobs green
 
 `swift test` for both packages, simulator build, unsigned device archive, and a
 `levee-unsigned-ipa` artifact for SideStore. **The app target compiles.**
 
+### Seen running — iOS simulator in CI
+
+The `Simulator screenshots` job boots a simulator, installs the app, launches it
+with `--demo` / `--open-note=<path>` and uploads the screens to
+`levee-sim-screens`. Screenshots of the empty first launch, the note list and
+both demo notes are attached to every run. Three real bugs came out of the first
+run and are fixed:
+
+1. The editor **crashed on the first layout pass** — a SwiftUI `Color` reached
+   CoreText as `__SwiftValue` (`-[__SwiftValue CGColor]`). Attributes now take
+   `UIColor`.
+2. **Wikilinks were invisible**: the scanner marked `[[target]]` as syntax, so
+   the renderer blanked the title with the brackets. Only the brackets are
+   markers now; `[text](url)` had the same bug.
+3. Links were drawn in the **view tint (amber)** because `UITextView` ignores
+   `.foregroundColor` for `.link` spans. `linkTextAttributes` now gives them the
+   design's blue.
+
 ## Not verified (important)
 
-- **Nothing has run.** No simulator launch, no screenshot, no tap, no typing,
-  no IME. CI proves the code compiles and links, not that it feels right.
+- **Nothing has been touched.** The app has been seen rendering on an iOS 17
+  simulator, but it has never been tapped, typed into, or driven; typing
+  latency, IME behaviour and drag & drop are unverified.
 - **iCloud was never exercised end to end.** The placeholder, coordination and
   bookmark code is written against Apple's documented behaviour and unit-tested
   with local folders; the real iCloud drive path needs a device or simulator
@@ -95,5 +114,8 @@ scripts/verify-local.sh     bare-machine verification
 - The editor does not save per keystroke; a crash between edits loses the last
   of them.
 - New notes are created in the vault root.
-- Nothing in the UI has been seen running yet: layout, colours and tap targets
-  are unverified until the IPA is on a device.
+- Tables render as aligned monospaced text, not as laid-out columns; the cell
+  editor does not exist yet.
+- Vertical rhythm is airy on screen (12 pt paragraph spacing plus 1.65 line
+  height); needs a pass against the reference screenshots now that it is
+  visible.
