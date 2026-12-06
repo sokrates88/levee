@@ -115,6 +115,13 @@ enum MarkdownRenderer {
         }
     }
 
+    /// A `UITextView` draws `.link` spans with its tint colour and ignores the
+    /// `.foregroundColor` attribute, so links need their own attributes.
+    static func linkAttributes(palette: LeveePalette) -> [NSAttributedString.Key: Any] {
+        [.foregroundColor: color(palette.link),
+         .underlineStyle: NSUnderlineStyle.single.rawValue]
+    }
+
     /// `[[Notiz|Alias]]` → `levee-note://note?target=Notiz`.
     static func wikilinkURL(in text: String, range: NSRange) -> URL? {
         var target = (text as NSString).substring(with: range)

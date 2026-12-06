@@ -37,6 +37,7 @@ struct MarkdownTextView: UIViewRepresentable {
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
         view.text = text
+        view.linkTextAttributes = MarkdownRenderer.linkAttributes(palette: palette)
         view.typingAttributes = MarkdownRenderer.baseAttributes(palette: palette)
         context.coordinator.apply(to: view, text: text,
                                   hideActiveLineMarkers: hideActiveLineMarkers,
@@ -47,6 +48,7 @@ struct MarkdownTextView: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
         (view as? PasteAwareTextView)?.onImage = onImage
+        view.linkTextAttributes = MarkdownRenderer.linkAttributes(palette: palette)
         if view.text != text {
             view.text = text
         }
