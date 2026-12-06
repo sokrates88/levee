@@ -32,6 +32,19 @@ enum MarkdownRenderer {
 
         storage.setAttributes(baseAttributes(palette: palette), range: range)
 
+        // Tables: monospace keeps the pipes roughly aligned, the header row a
+        // touch heavier. A `|---|---|` line is pure syntax, so it is collapsed
+        // like any other marker instead of being read as content.
+        for line in document.lines {
+            guard line.kind == .tableHeader || line.kind == .tableRow || line.kind == .tableDelimiter else { continue }
+            let lineRange = NSRange(location: line.range.location, length: line.range.length)
+            guard lineRange.length > 0, NSMaxRange(lineRange) <= storage.length else { continue }
+            let weight: UIFont.Weight = line.kind == .tableHeader ? .semibold : .regular
+            storage.addAttribute(.font,
+                                 value: UIFont.monospacedSystemFont(ofSize: 13.5, weight: weight),
+                                 range: lineRange)
+        }
+
         // Block styling first: a heading sets the paragraph's font, its
         // content span then overrides size only.
         for token in document.tokens {
@@ -69,6 +82,16 @@ enum MarkdownRenderer {
                                        length: token.range.length - 1)
                     storage.addAttribute(.kern, value: -CGFloat(rest.length) * 0.1, range: rest)
                 }
+            }
+        }
+
+        if hideActiveLineMarkers {
+            for line in document.lines where line.kind == .tableDelimiter {
+                let content = line.contentRange.length > 0 ? line.contentRange : line.range
+                guard content.length > 0, NSMaxRange(content) <= storage.length else { continue }
+                storage.addAttribute(.foregroundColor, value: UIColor.clear, range: content)
+                storage.addAttribute(.font, value: UIFont.systemFont(ofSize: 0.1), range: content)
+                storage.addAttribute(.kern, value: -CGFloat(content.length) * 0.1, range: content)
             }
         }
 
