@@ -40,7 +40,9 @@ final class VaultStore: ObservableObject {
     func restoreIfNeeded() {
         guard !didRestore else { return }
         didRestore = true
-        guard let url = try? bookmarks.load(), let url else { return }
+        // `load()` is `URL?` and throws; `try?` already flattens, so unwrap
+        // the optional result once.
+        guard let url = (try? bookmarks.load()) ?? nil else { return }
         open(url: url)
     }
 
