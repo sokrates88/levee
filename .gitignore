@@ -14,3 +14,6 @@ solo md (github repo)/
 levity png/
 threads/
 .freebuff/
+
+# Local Xcode installer, not part of the project
+Xcode_*.xip

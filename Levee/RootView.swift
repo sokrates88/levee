@@ -5,6 +5,7 @@ import VaultKit
 
 struct RootView: View {
     @Environment(\.colorScheme) private var scheme
+    @EnvironmentObject private var vault: VaultStore
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -14,6 +15,27 @@ struct RootView: View {
                 .background(palette.background)
         }
         .tint(palette.accent)
+        .task { applyLaunchArguments() }
+    }
+
+    /// Debug-only hook for screenshots and simulator runs: `--demo` fills the
+    /// list with the demo notes, `--open-note=<path>` additionally starts
+    /// inside that note. Both are no-ops in a release build.
+    private func applyLaunchArguments() {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--demo")
+            || arguments.contains(where: { $0.hasPrefix("--open-note=") })
+        else { return }
+
+        // With no vault open, refresh() yields the demo notes.
+        vault.refresh()
+
+        if let argument = arguments.first(where: { $0.hasPrefix("--open-note=") }) {
+            let target = String(argument.dropFirst("--open-note=".count))
+            if !target.isEmpty { path.append(target) }
+        }
+        #endif
     }
 }
 
