@@ -1,6 +1,6 @@
 # Levee — Status
 
-Last checkpoint: 2026-12-06, 05:10 CET (M0 + M1 vault layer)
+Last checkpoint: 2026-12-06, 06:05 CET (M0 + M1 vault layer + editing features)
 
 ## Verified
 
@@ -66,19 +66,34 @@ scripts/verify-local.sh     bare-machine verification
   is built — opening the app never pulls the whole vault.
 - The index reuses entries whose modification date and size did not change.
 
+## Editing features present
+
+- **Markers hidden while writing** (default), toggle in Settings → Editor.
+- **Images**: photo picker, paste (⌘V / long-press paste), drag & drop → bytes go
+  to `attachments/`, an `![[…]]` embed is inserted, and the embed is drawn as the
+  picture in the editor.
+- **Wikilinks** are tappable and resolve by path, then title, then trailing
+  folder; tapping pushes the target note.
+- **Tables**: header row detected, cells carry trimmed ranges, rows render
+  monospaced and the `|---|` line folds away.
+- **Frontmatter** stays literal in the buffer, is splices on key change.
+- Saves on leaving the screen and on backgrounding; unchanged text is not
+  written at all.
+
 ## Next
 
-1. Table support: `tableCell` tokens, then the cell editor.
-2. Image insertion: paste, photo picker, drag & drop → `attachments/` + `![[…]]`.
-3. Wikilink navigation and autocomplete.
-4. On-device pass: iCloud vault, typing latency, marker hiding feel, German +
+1. Table cell editor (tap a cell → edit that range only).
+2. Wikilink autocomplete while typing `[[`.
+3. On-device pass: iCloud vault, typing latency, marker hiding feel, German +
    Chinese IME.
-5. Design calibration against the reference screenshots.
+4. Design calibration against the reference screenshots.
 
 ## Known gaps
 
 - Nested emphasis inside strong is not split (`**bold _and italic_**`).
 - Setext headings are treated as paragraph + thematic break.
-- Editor saves on leaving the screen and on backgrounding, not continuously.
-- New notes are created in the vault root, and the list does not navigate to
-  them automatically.
+- The editor does not save per keystroke; a crash between edits loses the last
+  of them.
+- New notes are created in the vault root.
+- Nothing in the UI has been seen running yet: layout, colours and tap targets
+  are unverified until the IPA is on a device.

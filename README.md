@@ -64,6 +64,9 @@ Apple ID:
 2. Download the `levee-unsigned-ipa` artifact.
 3. SideStore → *Install* → pick the `.ipa`.
 
+The most recent CI build is fetched into `build/ipa/Levee-unsigned.ipa` (that
+folder is git-ignored). It is unsigned and arm64, as SideStore expects.
+
 Bundle identifier: `app.levee.editor`. No entitlements that a free Apple ID
 cannot sign (no iCloud container, no App Groups, no push) — folder access goes
 through the document picker and security-scoped bookmarks.
