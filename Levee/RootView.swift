@@ -5,11 +5,12 @@ import VaultKit
 
 struct RootView: View {
     @Environment(\.colorScheme) private var scheme
+    @State private var path = NavigationPath()
 
     var body: some View {
         let palette = LeveePalette.current(scheme)
-        NavigationStack {
-            NoteListView(palette: palette)
+        NavigationStack(path: $path) {
+            NoteListView(palette: palette, path: $path)
                 .background(palette.background)
         }
         .tint(palette.accent)
@@ -72,8 +73,10 @@ struct CircleIconButton: View {
 struct NoteListView: View {
     @EnvironmentObject private var vault: VaultStore
     let palette: LeveePalette
+    @Binding var path: NavigationPath
 
     @State private var isPickingFolder = false
+    @State private var isShowingSettings = false
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -90,7 +93,7 @@ struct NoteListView: View {
         VStack(spacing: 0) {
             LeveeHeader(title: headerTitle, palette: palette) {
                 CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
-                CircleIconButton(systemName: "ellipsis", palette: palette) {}
+                CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
             }
 
             if let error = vault.errorMessage {
@@ -141,7 +144,7 @@ struct NoteListView: View {
             .refreshable { vault.refresh() }
             .overlay(alignment: .bottomTrailing) {
                 Button {
-                    _ = vault.createNote()
+                    if let created = vault.createNote() { path.append(created) }
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 22, weight: .medium))
@@ -156,9 +159,13 @@ struct NoteListView: View {
             }
         }
         .background(palette.background)
-        .navigationDestination(for: String.self) { path in
-            if let note = vault.notes.first(where: { $0.path == path }) {
-                EditorScreen(note: note, palette: palette)
+        .navigationDestination(for: String.self) { notePath in
+            if let note = vault.notes.first(where: { $0.path == notePath }) {
+                EditorScreen(note: note, palette: palette) { target in
+                    if let resolved = vault.resolveWikilink(target) {
+                        path.append(resolved)
+                    }
+                }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -171,6 +178,9 @@ struct NoteListView: View {
             case .failure(let error):
                 vault.errorMessage = "Ordner konnte nicht geöffnet werden: \(error.localizedDescription)"
             }
+        }
+        .sheet(isPresented: $isShowingSettings) {
+            SettingsSheet(palette: palette) { isPickingFolder = true }
         }
         .task { vault.restoreIfNeeded() }
     }
@@ -220,9 +230,11 @@ struct EditorScreen: View {
     @EnvironmentObject private var vault: VaultStore
     @EnvironmentObject private var settings: EditorSettings
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
 
     let note: NoteSummary
     let palette: LeveePalette
+    var onOpenWikilink: (String) -> Void
 
     @State private var text: String = ""
     @State private var originalText: String = ""
@@ -233,7 +245,7 @@ struct EditorScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LeveeHeader(title: note.title, palette: palette) {
+            LeveeHeader(title: note.title, palette: palette, onBack: { saveIfNeeded(); dismiss() }) {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Image(systemName: "photo")
                         .font(.system(size: 15, weight: .medium))
@@ -247,7 +259,8 @@ struct EditorScreen: View {
                              hideActiveLineMarkers: settings.hideActiveLineMarkers,
                              palette: palette,
                              pendingInsert: $pendingInsert,
-                             onImage: storeImage)
+                             onImage: storeImage,
+                             onOpenWikilink: onOpenWikilink)
                 .background(palette.background)
         }
         .background(palette.background)
@@ -305,5 +318,50 @@ struct EditorScreen: View {
         guard !vault.isDemo, text != originalText else { return }
         _ = vault.save(text: text, path: note.path, expectedModified: loadedModified)
         originalText = text
+    }
+}
+
+// MARK: - Settings
+
+struct SettingsSheet: View {
+    @EnvironmentObject private var settings: EditorSettings
+    @EnvironmentObject private var vault: VaultStore
+    @Environment(\.dismiss) private var dismiss
+
+    let palette: LeveePalette
+    var onPickFolder: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("Hide active line markers", isOn: $settings.hideActiveLineMarkers)
+                } header: {
+                    Text("Editor")
+                } footer: {
+                    Text("Keeps `#`, `**` and `[[` out of sight while you write. Turn this off to reveal them around the caret.")
+                }
+
+                Section("Vault") {
+                    LabeledContent("Ordner", value: vault.vaultName ?? "Keiner geöffnet")
+                    Button("Anderen Ordner wählen") {
+                        dismiss()
+                        onPickFolder()
+                    }
+                }
+
+                Section("Attachments") {
+                    LabeledContent("Ablage", value: settings.attachmentFolder + "/")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .tint(palette.accent)
     }
 }

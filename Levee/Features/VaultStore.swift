@@ -131,6 +131,28 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    /// Resolves a `[[target]]` to a note path: exact path, then title, then a
+    /// trailing folder match. Handles `[[Note|Alias]]` and `[[Note#Heading]]`.
+    func resolveWikilink(_ target: String) -> String? {
+        var name = target
+        if let pipe = name.firstIndex(of: "|") { name = String(name[..<pipe]) }
+        if let hash = name.firstIndex(of: "#") { name = String(name[..<hash]) }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+
+        if let exact = notes.first(where: {
+            $0.path.caseInsensitiveCompare(name) == .orderedSame
+                || $0.path.caseInsensitiveCompare(name + ".md") == .orderedSame
+        }) { return exact.path }
+
+        if let byTitle = notes.first(where: {
+            $0.title.caseInsensitiveCompare(name) == .orderedSame
+        }) { return byTitle.path }
+
+        let suffix = "/" + name.lowercased() + ".md"
+        return notes.first { $0.path.lowercased().hasSuffix(suffix) }?.path
+    }
+
     @discardableResult
     func createNote(named name: String = "Untitled") -> String? {
         guard let store else { return nil }

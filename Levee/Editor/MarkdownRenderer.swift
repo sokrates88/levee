@@ -37,6 +37,13 @@ enum MarkdownRenderer {
                   NSMaxRange(token.range) <= storage.length else { continue }
             attributes(for: token.kind,
                        palette: palette).forEach { storage.addAttribute($0.key, value: $0.value, range: token.range) }
+
+            // A wikilink has to be tappable, so it carries a URL the text view
+            // delegate turns back into a note. The URL is derived from the
+            // visible text, never stored next to it.
+            if case .wikilink = token.kind, let url = wikilinkURL(in: storage.string, range: token.range) {
+                storage.addAttribute(.link, value: url, range: token.range)
+            }
         }
 
         let hidden = MarkerVisibility.hiddenRanges(in: document,
@@ -51,6 +58,19 @@ enum MarkdownRenderer {
             }
             storage.addAttribute(.kern, value: kern - CGFloat(marker.length) * 0.1, range: marker)
         }
+    }
+
+    /// `[[Notiz|Alias]]` → `levee-note://note?target=Notiz`.
+    static func wikilinkURL(in text: String, range: NSRange) -> URL? {
+        var target = (text as NSString).substring(with: range)
+        if target.hasPrefix("[[") { target.removeFirst(2) }
+        if target.hasSuffix("]]") { target.removeLast(2) }
+        if let pipe = target.firstIndex(of: "|") { target = String(target[..<pipe]) }
+        if let hash = target.firstIndex(of: "#") { target = String(target[..<hash]) }
+        target = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty,
+              let encoded = target.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
+        return URL(string: "levee-note://note?target=\(encoded)")
     }
 
     private static func attributes(for kind: Token.Kind,

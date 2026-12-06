@@ -19,6 +19,8 @@ struct MarkdownTextView: UIViewRepresentable {
     /// Saves pasted/dropped image bytes and returns the Markdown to insert,
     /// or nil when no vault is open.
     var onImage: (Data, String?) -> String?
+    /// Called when a `[[wikilink]]` is tapped.
+    var onOpenWikilink: (String) -> Void
 
     func makeUIView(context: Context) -> UITextView {
         let view = PasteAwareTextView(usingTextLayoutManager: true)
@@ -111,6 +113,20 @@ struct MarkdownTextView: UIViewRepresentable {
             apply(to: textView, text: textView.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
+        }
+
+        /// Turns a tap on a wikilink into navigation. Returning false keeps the
+        /// text view from opening the pseudo-URL itself.
+        func textView(_ textView: UITextView,
+                      shouldInteractWith URL: URL,
+                      in characterRange: NSRange,
+                      interaction: UITextItemInteraction) -> Bool {
+            guard URL.scheme == "levee-note" else { return true }
+            let components = URLComponents(url: URL, resolvingAgainstBaseURL: false)
+            if let target = components?.queryItems?.first(where: { $0.name == "target" })?.value {
+                parent.onOpenWikilink(target)
+            }
+            return false
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
