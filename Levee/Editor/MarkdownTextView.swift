@@ -21,6 +21,8 @@ struct MarkdownTextView: UIViewRepresentable {
     var onImage: (Data, String?) -> String?
     /// Called when a `[[wikilink]]` is tapped.
     var onOpenWikilink: (String) -> Void
+    /// Resolves an embed target (`x.png`, `attachments/x.png`) to an image.
+    var imageProvider: (String) -> UIImage?
 
     func makeUIView(context: Context) -> UITextView {
         let view = PasteAwareTextView(usingTextLayoutManager: true)
@@ -148,13 +150,16 @@ struct MarkdownTextView: UIViewRepresentable {
             let selection = textView.selectedRange
             let document = DocumentScanner.scan(text)
 
+            let available = max(120, textView.bounds.width - 2 * LeveeMetrics.screenMargin - 8)
             storage.beginEditing()
             MarkdownRenderer.apply(document: document,
                                    to: storage,
                                    range: full,
                                    caret: selection.location,
                                    hideActiveLineMarkers: hideActiveLineMarkers,
-                                   palette: palette)
+                                   palette: palette,
+                                   imageProvider: parent.imageProvider,
+                                   maxImageWidth: available)
             storage.endEditing()
 
             if textView.selectedRange != selection {

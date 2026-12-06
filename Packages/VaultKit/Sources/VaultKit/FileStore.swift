@@ -74,6 +74,13 @@ public final class FileStore {
         return CloudFiles.ensureDownloaded(url)
     }
 
+    /// Resolves a vault-relative path to a URL, or nil when it escapes the
+    /// vault or the file is not there. Used for images and other attachments.
+    public func url(for path: String) -> URL? {
+        guard let url = try? resolve(path) else { return nil }
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     public func exists(path: String) -> Bool {
         guard let url = try? resolve(path) else { return false }
         return FileManager.default.fileExists(atPath: url.path)

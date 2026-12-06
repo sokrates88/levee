@@ -25,7 +25,9 @@ enum MarkdownRenderer {
                       range: NSRange,
                       caret: Int,
                       hideActiveLineMarkers: Bool,
-                      palette: LeveePalette) {
+                      palette: LeveePalette,
+                      imageProvider: ((String) -> UIImage?)? = nil,
+                      maxImageWidth: CGFloat = 300) {
         guard storage.length > 0, range.length <= storage.length else { return }
 
         storage.setAttributes(baseAttributes(palette: palette), range: range)
@@ -43,6 +45,30 @@ enum MarkdownRenderer {
             // visible text, never stored next to it.
             if case .wikilink = token.kind, let url = wikilinkURL(in: storage.string, range: token.range) {
                 storage.addAttribute(.link, value: url, range: token.range)
+            }
+
+            // An embed shows the picture instead of its syntax. The characters
+            // stay in the buffer (saving is untouched); they are collapsed the
+            // same way hidden markers are.
+            if case let .image(_, source, width) = token.kind,
+               let image = imageProvider?(source), image.size.width > 0 {
+                let displayWidth = width.map { CGFloat($0) } ?? min(image.size.width, maxImageWidth)
+                let scale = displayWidth / image.size.width
+                let attachment = NSTextAttachment(image: image)
+                attachment.bounds = CGRect(x: 0, y: 0,
+                                           width: displayWidth,
+                                           height: image.size.height * scale)
+                storage.addAttribute(.attachment, value: attachment,
+                                     range: NSRange(location: token.range.location, length: 1))
+                storage.addAttribute(.font, value: UIFont.systemFont(ofSize: 0.1), range: token.range)
+                storage.addAttribute(.foregroundColor, value: UIColor.clear, range: token.range)
+                storage.addAttribute(.kern, value: 0,
+                                     range: NSRange(location: token.range.location, length: 1))
+                if token.range.length > 1 {
+                    let rest = NSRange(location: token.range.location + 1,
+                                       length: token.range.length - 1)
+                    storage.addAttribute(.kern, value: -CGFloat(rest.length) * 0.1, range: rest)
+                }
             }
         }
 

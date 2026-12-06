@@ -260,7 +260,10 @@ struct EditorScreen: View {
                              palette: palette,
                              pendingInsert: $pendingInsert,
                              onImage: storeImage,
-                             onOpenWikilink: onOpenWikilink)
+                             onOpenWikilink: onOpenWikilink,
+                             imageProvider: { source in
+                                 vault.image(for: source, notePath: note.path)
+                             })
                 .background(palette.background)
         }
         .background(palette.background)

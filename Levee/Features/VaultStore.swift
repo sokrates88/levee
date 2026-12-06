@@ -114,6 +114,29 @@ final class VaultStore: ObservableObject {
         return try? store.read(path: path)
     }
 
+    /// Finds the image an embed points at. Obsidian resolves the shortest path
+    /// first, so the vault root, the note's folder and `attachments/` are all
+    /// tried before giving up.
+    func image(for source: String, notePath: String) -> UIImage? {
+        guard let store else { return nil }
+        let decoded = VaultPath.decode(source)
+        guard !decoded.isEmpty else { return nil }
+
+        var candidates = [decoded,
+                          VaultPath.resolve(decoded, relativeTo: notePath),
+                          Attachments.vaultPath(folder: Attachments.defaultFolder, fileName: decoded)]
+        if let exact = index?.entries.first(where: {
+            $0.path.caseInsensitiveCompare(decoded) == .orderedSame
+        }) { candidates.insert(exact.path, at: 0) }
+
+        for candidate in candidates {
+            if let url = store.url(for: candidate), let image = UIImage(contentsOfFile: url.path) {
+                return image
+            }
+        }
+        return nil
+    }
+
     @discardableResult
     func save(text: String, path: String, expectedModified: Date?) -> SaveOutcome? {
         guard let store else { return nil }
