@@ -91,6 +91,10 @@ public final class BookmarkStore {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
+        // iOS bookmarks taken from a document-picker URL are security scoped
+        // implicitly; `.withSecurityScope` is macOS-only and does not exist in
+        // the iOS SDK. macOS needs it explicitly for the same guarantee.
+        #if os(macOS)
         if scoped {
             do {
                 return try url.bookmarkData(options: [.withSecurityScope],
@@ -100,6 +104,8 @@ public final class BookmarkStore {
                 // Fall through: a container folder is not scope-managed.
             }
         }
+        #endif
+
         do {
             return try url.bookmarkData(options: [.minimalBookmark],
                                         includingResourceValuesForKeys: nil,
@@ -115,24 +121,35 @@ public final class BookmarkStore {
     public func load() throws -> URL? {
         guard let data = defaults.data(forKey: key) else { return nil }
         var isStale = false
-        let url: URL
-        do {
-            url = try URL(resolvingBookmarkData: data,
-                          options: [.withSecurityScope],
-                          relativeTo: nil,
-                          bookmarkDataIsStale: &isStale)
-        } catch {
-            // Some providers never register a scope; try a plain resolve.
+        var resolved: URL?
+
+        #if os(macOS)
+        resolved = try? URL(resolvingBookmarkData: data,
+                            options: [.withSecurityScope],
+                            relativeTo: nil,
+                            bookmarkDataIsStale: &isStale)
+        #endif
+
+        if resolved == nil {
             do {
-                url = try URL(resolvingBookmarkData: data, relativeTo: nil,
-                              bookmarkDataIsStale: &isStale)
+                resolved = try URL(resolvingBookmarkData: data,
+                                   options: [],
+                                   relativeTo: nil,
+                                   bookmarkDataIsStale: &isStale)
             } catch {
                 throw StoreError.unresolved(error.localizedDescription)
             }
         }
 
+        guard let url = resolved else {
+            throw StoreError.unresolved("bookmark resolved to no URL")
+        }
         if isStale {
-            guard (try? save(url)) != nil else { throw StoreError.staleAndUnrefreshable }
+            do {
+                try save(url)
+            } catch {
+                throw StoreError.staleAndUnrefreshable
+            }
         }
         return url
     }
