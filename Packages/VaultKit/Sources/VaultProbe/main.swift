@@ -321,6 +321,42 @@ do {
                "My Note", "title falls back to the file name")
 }
 
+// MARK: - Wikilink autocomplete
+
+do {
+    let open = WikilinkEditor.context(in: "see [[Read", caret: 10)
+    checkEqual(open?.query, "Read", "query is what was typed after [[")
+    checkEqual(open?.replaceRange, NSRange(location: 4, length: 6), "replace range covers [[ and the query")
+
+    checkEqual(WikilinkEditor.context(in: "[[Welcome]]", caret: 6)?.query, "Welc",
+               "caret inside an open link still suggests")
+    check(WikilinkEditor.context(in: "[[Welcome]]", caret: 11) == nil,
+          "caret after the closing ]] suggests nothing")
+    check(WikilinkEditor.context(in: "plain text", caret: 10) == nil,
+          "no link, no suggestions")
+    checkEqual(WikilinkEditor.context(in: "[[a]]\n[[b", caret: 9)?.query, "b",
+               "a link on the previous line does not leak")
+    checkEqual(WikilinkEditor.context(in: "[[", caret: 2)?.query, "",
+               "an empty link offers every title")
+
+    if let context = WikilinkEditor.context(in: "see [[Read", caret: 10) {
+        let completed = WikilinkEditor.completing(text: "see [[Read", context: context,
+                                                  title: "Reading List")
+        checkEqual(completed.text, "see [[Reading List]]", "a pick closes the link")
+        checkEqual(completed.caret, 20, "caret lands after the closing ]]")
+    } else {
+        check(false, "context found for a partially typed link")
+    }
+
+    checkEqual(WikilinkEditor.matches(["Welcome", "Shared Reading", "Reading List"], query: "read"),
+               ["Reading List", "Shared Reading"],
+               "a prefix match comes before a contains match")
+    checkEqual(WikilinkEditor.matches(["Welcome", "Shared"], query: "").count, 2,
+               "an empty query lists titles")
+    checkEqual(WikilinkEditor.matches(["Welcome", "Shared"], query: "zzz").count, 0,
+               "no match, no suggestions")
+}
+
 // MARK: - Bookmarks
 
 do {

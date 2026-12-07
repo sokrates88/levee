@@ -395,7 +395,8 @@ struct EditorScreen: View {
                              onOpenWikilink: onOpenWikilink,
                              imageProvider: { source in
                                  vault.image(for: source, notePath: note.path)
-                             })
+                             },
+                             noteTitles: vault.notes.map(\.title))
                 .background(palette.background)
         }
         .background(palette.background)

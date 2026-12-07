@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import MarkdownCore
+import VaultKit
 
 /// The editing surface.
 ///
@@ -23,6 +24,8 @@ struct MarkdownTextView: UIViewRepresentable {
     var onOpenWikilink: (String) -> Void
     /// Resolves an embed target (`x.png`, `attachments/x.png`) to an image.
     var imageProvider: (String) -> UIImage?
+    /// Titles offered after a typed `[[`.
+    var noteTitles: [String] = []
 
     func makeUIView(context: Context) -> UITextView {
         let view = PasteAwareTextView(usingTextLayoutManager: true)
@@ -39,6 +42,7 @@ struct MarkdownTextView: UIViewRepresentable {
         view.text = text
         view.linkTextAttributes = MarkdownRenderer.linkAttributes(palette: palette)
         view.typingAttributes = MarkdownRenderer.baseAttributes(palette: palette)
+        view.inputAccessoryView = context.coordinator.suggestions
         context.coordinator.apply(to: view, text: text,
                                   hideActiveLineMarkers: hideActiveLineMarkers,
                                   palette: palette)
@@ -69,6 +73,7 @@ struct MarkdownTextView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, UIDropInteractionDelegate {
         var parent: MarkdownTextView
         private var lastCaret: Int = 0
+        let suggestions = WikilinkSuggestionsView()
 
         init(parent: MarkdownTextView) {
             self.parent = parent
@@ -114,6 +119,7 @@ struct MarkdownTextView: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) {
             parent.text = textView.text
             lastCaret = textView.selectedRange.location
+            updateSuggestions(in: textView)
             apply(to: textView, text: textView.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
@@ -135,8 +141,43 @@ struct MarkdownTextView: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             lastCaret = textView.selectedRange.location
+            updateSuggestions(in: textView)
             guard !parent.hideActiveLineMarkers else { return }
             apply(to: textView, text: textView.text,
+                  hideActiveLineMarkers: parent.hideActiveLineMarkers,
+                  palette: parent.palette)
+        }
+
+        // MARK: Wikilink suggestions
+
+        /// Offers note titles while the caret sits behind an unclosed `[[`.
+        func updateSuggestions(in textView: UITextView) {
+            guard textView.selectedRange.length == 0,
+                  let context = WikilinkEditor.context(in: textView.text,
+                                                       caret: textView.selectedRange.location) else {
+                suggestions.show([], palette: parent.palette) { _ in }
+                return
+            }
+            let titles = WikilinkEditor.matches(parent.noteTitles, query: context.query)
+            suggestions.show(titles, palette: parent.palette) { [weak self, weak textView] title in
+                guard let self, let textView else { return }
+                self.complete(title, in: textView)
+            }
+        }
+
+        private func complete(_ title: String, in textView: UITextView) {
+            guard let context = WikilinkEditor.context(in: textView.text,
+                                                       caret: textView.selectedRange.location) else {
+                return
+            }
+            let completed = WikilinkEditor.completing(text: textView.text,
+                                                      context: context,
+                                                      title: title)
+            textView.text = completed.text
+            textView.selectedRange = NSRange(location: completed.caret, length: 0)
+            parent.text = completed.text
+            suggestions.show([], palette: parent.palette) { _ in }
+            apply(to: textView, text: completed.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
         }
@@ -197,3 +238,72 @@ final class PasteAwareTextView: UITextView {
         }
     }
 }
+
+/// A thin strip above the keyboard that offers note titles for an open
+/// `[[wikilink]]`. It collapses to nothing when there is nothing to offer, so
+/// it does not eat a finger's width of the page while writing prose.
+final class WikilinkSuggestionsView: UIInputView {
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private var heightConstraint: NSLayoutConstraint!
+
+    init() {
+        super.init(frame: .zero, inputViewStyle: .keyboard)
+        allowsSelfSizing = true
+
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scroll)
+
+        stack.axis = .horizontal
+        stack.spacing = 6
+        stack.alignment = .center
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+
+        heightConstraint = heightAnchor.constraint(equalToConstant: 0)
+        heightConstraint.isActive = true
+
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor,
+                                           constant: LeveeMetrics.screenMargin),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor,
+                                            constant: -LeveeMetrics.screenMargin),
+            stack.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor),
+            stack.heightAnchor.constraint(equalToConstant: 34)
+        ])
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ titles: [String],
+              palette: LeveePalette,
+              onPick: @escaping (String) -> Void) {
+        backgroundColor = UIColor(palette.background)
+        for view in stack.arrangedSubviews {
+            stack.removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        for title in titles {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            button.setTitleColor(UIColor(palette.accentText), for: .normal)
+            button.backgroundColor = UIColor(palette.field)
+            button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
+            button.layer.cornerRadius = 8
+            button.addAction(UIAction { _ in onPick(title) }, for: .touchUpInside)
+            stack.addArrangedSubview(button)
+        }
+        let height: CGFloat = titles.isEmpty ? 0 : 46
+        heightConstraint.constant = height
+        scroll.isHidden = titles.isEmpty
+        layer.opacity = titles.isEmpty ? 0 : 1
+    }
+}
+
