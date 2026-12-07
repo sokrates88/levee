@@ -120,6 +120,7 @@ struct MarkdownTextView: UIViewRepresentable {
             parent.text = textView.text
             lastCaret = textView.selectedRange.location
             updateSuggestions(in: textView)
+            keepRoomBelowCaret(in: textView)
             apply(to: textView, text: textView.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
@@ -146,6 +147,27 @@ struct MarkdownTextView: UIViewRepresentable {
             apply(to: textView, text: textView.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
+        }
+
+        /// Scrolls the page up as soon as the caret comes near the bottom, so
+        /// there are always about two empty lines between the line being
+        /// written and the keyboard. Without this the caret ends up sitting on
+        /// the keyboard the moment a long note reaches the bottom.
+        func keepRoomBelowCaret(in textView: UITextView) {
+            guard let end = textView.selectedTextRange?.end else { return }
+            let caret = textView.caretRect(for: end)
+            guard !caret.isNull, !caret.isInfinite, caret.height > 0 else { return }
+
+            let insets = textView.adjustedContentInset
+            let visibleBottom = textView.contentOffset.y + textView.bounds.height - insets.bottom
+            let overflow = caret.maxY + caret.height * 2 - visibleBottom
+            guard overflow > 0 else { return }
+
+            let maxOffset = textView.contentSize.height + insets.top + insets.bottom
+                - textView.bounds.height
+            let target = min(textView.contentOffset.y + overflow, max(maxOffset, -insets.top))
+            guard target > textView.contentOffset.y else { return }
+            textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: target), animated: false)
         }
 
         // MARK: Wikilink suggestions

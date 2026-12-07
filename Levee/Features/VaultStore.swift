@@ -9,8 +9,12 @@ struct NoteSummary: Identifiable, Hashable {
     let snippet: String
     let modified: Date?
     let isCloudPlaceholder: Bool
+    let tags: [String]
 
     var id: String { path }
+
+    /// The folder the note sits in, relative to the vault root ("" at the top).
+    var folder: String { (path as NSString).deletingLastPathComponent }
 }
 
 /// Owns the open vault.
@@ -27,6 +31,19 @@ final class VaultStore: ObservableObject {
     @Published private(set) var vaultName: String?
     @Published private(set) var isDemo = true
     @Published var errorMessage: String?
+    /// Notes lifted to the top of the list. Kept by path in UserDefaults, so a
+    /// pin survives the app being closed.
+    @Published private(set) var pinnedPaths: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(pinnedPaths), forKey: Self.pinnedKey)
+        }
+    }
+
+    private static let pinnedKey = "levee.pinned"
+
+    init() {
+        pinnedPaths = Set(UserDefaults.standard.stringArray(forKey: Self.pinnedKey) ?? [])
+    }
 
     private var handle: VaultHandle?
     private var store: FileStore?
@@ -91,11 +108,45 @@ final class VaultStore: ObservableObject {
                             title: $0.title,
                             snippet: $0.snippet,
                             modified: $0.modified,
-                            isCloudPlaceholder: $0.isCloudPlaceholder)
+                            isCloudPlaceholder: $0.isCloudPlaceholder,
+                            tags: $0.tags)
             }
             errorMessage = nil
         } catch {
             errorMessage = "Vault konnte nicht gelesen werden: \(error)"
+        }
+    }
+
+    /// Every folder the vault has notes in, sorted. Nested folders show their
+    /// whole relative path so two `Journal` folders cannot be confused.
+    var folders: [String] {
+        var seen = Set<String>()
+        return notes
+            .map(\.folder)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .sorted()
+    }
+
+    /// Every tag in the vault, without duplicates.
+    var allTags: [String] {
+        var seen = Set<String>()
+        return notes
+            .flatMap(\.tags)
+            .filter { seen.insert($0).inserted }
+            .sorted()
+    }
+
+    // MARK: - Pinning
+
+    func isPinned(path: String) -> Bool {
+        pinnedPaths.contains(path)
+    }
+
+    func togglePin(path: String) {
+        if pinnedPaths.contains(path) {
+            pinnedPaths.remove(path)
+        } else {
+            pinnedPaths.insert(path)
         }
     }
 
@@ -268,12 +319,20 @@ enum DemoNotes {
                     title: "Welcome to Levee ✦",
                     snippet: NoteIndex.snippet(of: DemoNotes.welcome),
                     modified: Date(),
-                    isCloudPlaceholder: false),
-        NoteSummary(path: "Reading List.md",
+                    isCloudPlaceholder: false,
+                    tags: ["start", "writing"]),
+        NoteSummary(path: "Books/Reading List.md",
                     title: "Reading List 📚",
                     snippet: NoteIndex.snippet(of: DemoNotes.readingList),
                     modified: Date().addingTimeInterval(-3600),
-                    isCloudPlaceholder: false)
+                    isCloudPlaceholder: false,
+                    tags: ["books", "reading"]),
+        NoteSummary(path: "Books/Finished.md",
+                    title: "Finished",
+                    snippet: NoteIndex.snippet(of: DemoNotes.finished),
+                    modified: Date().addingTimeInterval(-86400),
+                    isCloudPlaceholder: false,
+                    tags: ["books"])
     ]
 
     static let welcome = """
@@ -290,6 +349,18 @@ enum DemoNotes {
     - [ ] Organize with #tags and folders
 
     Ready when you are — tap the folder button to open your vault.
+    """
+
+    static let finished = """
+    # Finished
+
+    Books I have read this year — the short list, so it stays honest.
+
+    - [[The Order of Time]]
+    - [[Four Thousand Weeks]]
+    - The Left Hand of Darkness — Ursula K. Le Guin
+
+    #books #reading
     """
 
     static let readingList = """

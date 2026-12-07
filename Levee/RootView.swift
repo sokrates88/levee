@@ -103,23 +103,37 @@ struct NoteListView: View {
     @State private var renaming: NoteSummary?
     @State private var renameText = ""
     @State private var deleting: NoteSummary?
-
-    /// Notes whose title or preview contains the query.
-    private var visibleNotes: [NoteSummary] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return vault.notes }
-        return vault.notes.filter {
-            $0.title.localizedCaseInsensitiveContains(trimmed)
-                || $0.snippet.localizedCaseInsensitiveContains(trimmed)
-                || $0.path.localizedCaseInsensitiveContains(trimmed)
-        }
-    }
+    @State private var isSidebarOpen = false
+    @State private var selectedFolder: String?
+    @State private var selectedTag: String?
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "M/d/yy h:mm a"
         return formatter
     }()
+
+    // MARK: - What the list shows
+
+    private var filteredNotes: [NoteSummary] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        return vault.notes.filter { note in
+            if let folder = selectedFolder, note.folder != folder { return false }
+            if let tag = selectedTag, !note.tags.contains(tag) { return false }
+            guard !trimmed.isEmpty else { return true }
+            return note.title.localizedCaseInsensitiveContains(trimmed)
+                || note.snippet.localizedCaseInsensitiveContains(trimmed)
+                || note.path.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    private var pinnedNotes: [NoteSummary] {
+        filteredNotes.filter { vault.isPinned(path: $0.path) }
+    }
+
+    private var unpinnedNotes: [NoteSummary] {
+        filteredNotes.filter { !vault.isPinned(path: $0.path) }
+    }
 
     private var renameIsPresented: Binding<Bool> {
         Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
@@ -130,129 +144,47 @@ struct NoteListView: View {
     }
 
     private var headerTitle: String {
+        if let tag = selectedTag { return "#\(tag) (\(filteredNotes.count))" }
+        if let folder = selectedFolder { return "\(folder) (\(filteredNotes.count))" }
         let name = vault.vaultName ?? "All Notes"
         return "\(name) (\(vault.notes.count))"
     }
 
+    // MARK: - Body
+
     var body: some View {
-        VStack(spacing: 0) {
-            LeveeHeader(title: headerTitle, palette: palette) {
-                CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
-                CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(palette.tertiaryText)
-                TextField("Search", text: $query)
-                    .font(LeveeFont.body())
-                    .foregroundStyle(palette.text)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.tertiaryText)
-                    }
-                    .buttonStyle(.plain)
+        ZStack(alignment: .leading) {
+            VStack(spacing: 0) {
+                LeveeHeader(title: headerTitle, palette: palette) {
+                    CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
+                    CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
                 }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: LeveeMetrics.cornerField)
-                .fill(palette.field))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
 
-            if let error = vault.errorMessage {
-                Text(error)
-                    .font(LeveeFont.snippet())
-                    .foregroundStyle(palette.accentText)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+                searchField
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(visibleNotes) { note in
-                        NavigationLink(value: note.path) {
-                            NoteRow(note: note,
-                                    palette: palette,
-                                    timestamp: note.modified.map { Self.dateFormatter.string(from: $0) } ?? "")
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button {
-                                renameText = note.title
-                                renaming = note
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            Button(role: .destructive) {
-                                deleting = note
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                        Rectangle()
-                            .fill(palette.hairline)
-                            .frame(height: 0.5)
-                            .padding(.leading, 16)
-                    }
-
-                    if visibleNotes.isEmpty && !query.isEmpty {
-                        Text("No note contains \(query.trimmingCharacters(in: .whitespaces))")
-                            .lineLimit(2)
-                            .font(LeveeFont.snippet())
-                            .foregroundStyle(palette.secondaryText)
-                            .padding(20)
-                    }
-
-                    if vault.notes.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(vault.isDemo ? "Open your vault" : "No notes yet")
-                                .font(LeveeFont.listTitle())
-                                .foregroundStyle(palette.text)
-                            Text("Pick the folder that holds your Markdown files — an Obsidian vault in iCloud Drive works as it is.")
-                                .font(LeveeFont.snippet())
-                                .foregroundStyle(palette.secondaryText)
-                            Button("Choose folder") { isPickingFolder = true }
-                                .font(LeveeFont.listTitle())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 12)
-                                .background(RoundedRectangle(cornerRadius: LeveeMetrics.cornerButton)
-                                    .fill(palette.accent))
-                        }
-                        .padding(20)
-                    }
+                if let error = vault.errorMessage {
+                    Text(error)
+                        .font(LeveeFont.snippet())
+                        .foregroundStyle(palette.accentText)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.bottom, 120)
+
+                noteList
             }
-            .refreshable { vault.refresh() }
-            .overlay(alignment: .bottomTrailing) {
-                Button {
-                    if let created = vault.createNote() { path.append(created) }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(.white)
-                        .frame(width: LeveeMetrics.fabSize, height: LeveeMetrics.fabSize)
-                        .background(Circle().fill(palette.accent))
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 20)
-                .padding(.bottom, 24)
+            .background(palette.background)
+
+            if isSidebarOpen {
+                Color.black.opacity(0.16)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture { closeSidebar() }
+
+                sidebar
             }
         }
-        .background(palette.background)
+        .overlay(alignment: .leading) { edgeOpener }
         .navigationDestination(for: String.self) { notePath in
             if let note = vault.notes.first(where: { $0.path == notePath }) {
                 EditorScreen(note: note, palette: palette) { target in
@@ -309,7 +241,258 @@ struct NoteListView: View {
             if arguments.contains("--show-settings") {
                 isShowingSettings = true
             }
+            if arguments.contains("--show-sidebar") {
+                isSidebarOpen = true
+            }
+            if let argument = arguments.first(where: { $0.hasPrefix("--pin=") }) {
+                vault.togglePin(path: String(argument.dropFirst("--pin=".count)))
+            }
             #endif
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: isSidebarOpen)
+    }
+
+    // MARK: - Pieces
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.tertiaryText)
+            TextField("Search", text: $query)
+                .font(LeveeFont.body())
+                .foregroundStyle(palette.text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.tertiaryText)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: LeveeMetrics.cornerField)
+            .fill(palette.field))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+    }
+
+    /// A plain list, because only `List` brings the system's swipe actions —
+    /// the same rubber-banding and colour reveal a note row has in Apple Notes.
+    private var noteList: some View {
+        List {
+            ForEach(pinnedNotes) { note in
+                row(note)
+            }
+
+            if !pinnedNotes.isEmpty && !unpinnedNotes.isEmpty {
+                Text("NOTES")
+                    .font(LeveeFont.meta())
+                    .foregroundStyle(palette.tertiaryText)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .padding(.bottom, 4)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(palette.background)
+                    .listRowSeparator(.hidden)
+            }
+
+            ForEach(unpinnedNotes) { note in
+                row(note)
+            }
+
+            if filteredNotes.isEmpty {
+                emptyResultRow
+            }
+
+            if vault.notes.isEmpty {
+                emptyStateRow
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(palette.background)
+        .refreshable { vault.refresh() }
+        .overlay(alignment: .bottomTrailing) { newNoteButton }
+    }
+
+    private func row(_ note: NoteSummary) -> some View {
+        let pinned = vault.isPinned(path: note.path)
+        return Button {
+            path.append(note.path)
+        } label: {
+            NoteRow(note: note,
+                    palette: palette,
+                    timestamp: note.modified.map { Self.dateFormatter.string(from: $0) } ?? "",
+                    isPinned: pinned)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(palette.hairline)
+                        .frame(height: 0.5)
+                        .padding(.leading, 16)
+                }
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(palette.background)
+        .listRowSeparator(.hidden)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                deleting = note
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            Button {
+                renameText = note.title
+                renaming = note
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            .tint(palette.accent)
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button {
+                vault.togglePin(path: note.path)
+            } label: {
+                Label(pinned ? "Unpin" : "Pin",
+                      systemImage: pinned ? "pin.slash.fill" : "pin.fill")
+            }
+            .tint(palette.accent)
+        }
+        .contextMenu {
+            Button {
+                vault.togglePin(path: note.path)
+            } label: {
+                Label(pinned ? "Unpin" : "Pin",
+                      systemImage: pinned ? "pin.slash.fill" : "pin.fill")
+            }
+            Button {
+                renameText = note.title
+                renaming = note
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                deleting = note
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+
+    private var emptyResultRow: some View {
+        Group {
+            if vault.notes.isEmpty {
+                EmptyView()
+            } else {
+                Text(query.isEmpty
+                     ? "No note in this selection."
+                     : "No note contains \(query.trimmingCharacters(in: .whitespaces))")
+                    .font(LeveeFont.snippet())
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(20)
+            }
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(palette.background)
+        .listRowSeparator(.hidden)
+    }
+
+    private var emptyStateRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(vault.isDemo ? "Open your vault" : "No notes yet")
+                .font(LeveeFont.listTitle())
+                .foregroundStyle(palette.text)
+            Text("Pick the folder that holds your Markdown files — an Obsidian vault in iCloud Drive works as it is.")
+                .font(LeveeFont.snippet())
+                .foregroundStyle(palette.secondaryText)
+            Button("Choose folder") { isPickingFolder = true }
+                .font(LeveeFont.listTitle())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: LeveeMetrics.cornerButton)
+                    .fill(palette.accent))
+        }
+        .padding(20)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(palette.background)
+        .listRowSeparator(.hidden)
+    }
+
+    private var newNoteButton: some View {
+        Button {
+            if let created = vault.createNote() { path.append(created) }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: LeveeMetrics.fabSize, height: LeveeMetrics.fabSize)
+                .background(Circle().fill(palette.accent))
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 20)
+        .padding(.bottom, 24)
+    }
+
+    /// The system has no inert swipe-from-the-edge, so a narrow strip at the
+    /// left border listens for the gesture. It is kept to 14 pt so a row's own
+    /// swipe still starts on the row.
+    private var edgeOpener: some View {
+        Color.clear
+            .frame(width: 14)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onEnded { value in
+                        guard !isSidebarOpen,
+                              value.translation.width > 50,
+                              abs(value.translation.width) > abs(value.translation.height) else { return }
+                        openSidebar()
+                    }
+            )
+            .ignoresSafeArea()
+    }
+
+    private var sidebar: some View {
+        SidebarPanel(palette: palette,
+                     folders: vault.folders,
+                     tags: vault.allTags,
+                     noteCount: vault.notes.count,
+                     selectedFolder: $selectedFolder,
+                     selectedTag: $selectedTag,
+                     onPickFolder: { isPickingFolder = true },
+                     onSettings: { isShowingSettings = true },
+                     onClose: { closeSidebar() })
+            .frame(width: 306)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(palette.background.ignoresSafeArea())
+            .transition(.move(edge: .leading))
+            .gesture(
+                DragGesture(minimumDistance: 20)
+                    .onEnded { value in
+                        if value.translation.width < -40 { closeSidebar() }
+                    }
+            )
+    }
+
+    private func openSidebar() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            isSidebarOpen = true
+        }
+    }
+
+    private func closeSidebar() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            isSidebarOpen = false
         }
     }
 }
@@ -318,10 +501,16 @@ struct NoteRow: View {
     let note: NoteSummary
     let palette: LeveePalette
     let timestamp: String
+    var isPinned: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(palette.accentText)
+                }
                 Text(note.title)
                     .font(LeveeFont.listTitle())
                     .foregroundStyle(palette.text)
@@ -583,3 +772,140 @@ struct NoteInfoSheet: View {
         .tint(palette.accent)
     }
 }
+
+// MARK: - Sidebar
+
+/// The library drawer: the vault's folders first, its tags below — the same
+/// arrangement as the sidebar in Notes. There is deliberately no button for it:
+/// it opens with a swipe from the left edge of the list.
+struct SidebarPanel: View {
+    let palette: LeveePalette
+    let folders: [String]
+    let tags: [String]
+    let noteCount: Int
+    @Binding var selectedFolder: String?
+    @Binding var selectedTag: String?
+    let onPickFolder: () -> Void
+    let onSettings: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Library")
+                .font(LeveeFont.listTitle())
+                .foregroundStyle(palette.text)
+                .padding(.horizontal, 16)
+                .padding(.top, 72)
+                .padding(.bottom, 14)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    item(title: "All Notes",
+                         systemImage: "tray.full",
+                         count: noteCount,
+                         isSelected: selectedFolder == nil && selectedTag == nil) {
+                        selectedFolder = nil
+                        selectedTag = nil
+                        onClose()
+                    }
+
+                    ForEach(folders, id: \.self) { folder in
+                        item(title: folder,
+                             systemImage: "folder",
+                             count: nil,
+                             isSelected: selectedFolder == folder) {
+                            selectedFolder = folder
+                            selectedTag = nil
+                            onClose()
+                        }
+                    }
+
+                    if !tags.isEmpty {
+                        Text("TAGS")
+                            .font(LeveeFont.meta())
+                            .foregroundStyle(palette.tertiaryText)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 22)
+                            .padding(.bottom, 6)
+
+                        ForEach(tags, id: \.self) { tag in
+                            item(title: "#\(tag)",
+                                 systemImage: "number",
+                                 count: nil,
+                                 isSelected: selectedTag == tag) {
+                                selectedTag = tag
+                                selectedFolder = nil
+                                onClose()
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+
+            Rectangle()
+                .fill(palette.hairline)
+                .frame(height: 0.5)
+                .padding(.horizontal, 16)
+
+            Button {
+                onSettings()
+                onClose()
+            } label: {
+                Label("Settings", systemImage: "gearshape")
+                    .font(LeveeFont.body())
+                    .foregroundStyle(palette.text)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onPickFolder()
+                onClose()
+            } label: {
+                Label("Open vault…", systemImage: "folder.badge.plus")
+                    .font(LeveeFont.body())
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func item(title: String,
+                      systemImage: String,
+                      count: Int?,
+                      isSelected: Bool,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 20)
+                Text(title)
+                    .font(LeveeFont.body())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if let count {
+                    Text("\(count)")
+                        .font(LeveeFont.meta())
+                        .foregroundStyle(palette.tertiaryText)
+                }
+            }
+            .foregroundStyle(isSelected ? palette.accentText : palette.text)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(isSelected ? palette.field : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+    }
+}
+
