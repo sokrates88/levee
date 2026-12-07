@@ -294,6 +294,22 @@ do {
     checkEqual(cloudEntry?.isCloudPlaceholder, true, "entry is marked as a placeholder")
     checkEqual(cloudEntry?.snippet, "", "placeholder has no snippet (body not downloaded)")
     checkEqual(cloudEntry?.title, "Cloud", "placeholder title falls back to the file name")
+    // Renaming keeps the folder, refuses to overwrite, and deleting is idempotent.
+    try store.createNote(path: "notes/Old.md", text: "# Old\n")
+    try store.rename(path: "notes/Old.md", to: "notes/New.md")
+    check(!store.exists(path: "notes/Old.md"), "rename removes the old path")
+    checkEqual(try store.read(path: "notes/New.md").text, "# Old\n", "rename keeps the bytes")
+    do {
+        try store.rename(path: "notes/New.md", to: "notes/Welcome.md")
+        check(false, "rename onto an existing note must fail")
+    } catch {
+        check(true, "rename refuses to overwrite")
+    }
+    try store.delete(path: "notes/New.md")
+    check(!store.exists(path: "notes/New.md"), "delete removes the note")
+    try store.delete(path: "notes/New.md")
+    check(true, "delete is idempotent")
+
     checkEqual(CloudFiles.realName(forPlaceholder: ".Note.md.icloud"), "Note.md", "placeholder name mapping")
     checkEqual(CloudFiles.realName(forPlaceholder: "Note.md"), nil, "normal names are not placeholders")
     checkEqual(CloudFiles.realName(forPlaceholder: ".hidden"), nil, "plain dotfiles are not placeholders")

@@ -198,6 +198,49 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    /// Renames a note, keeping the folder it lives in. Slashes are not allowed
+    /// in a title, so they become dashes rather than creating folders by
+    /// accident.
+    @discardableResult
+    func rename(path: String, to title: String) -> String? {
+        guard let store else {
+            errorMessage = "Öffne zuerst einen Vault."
+            return nil
+        }
+        let cleaned = title
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        guard !cleaned.isEmpty else { return nil }
+
+        let folder = (path as NSString).deletingLastPathComponent
+        let candidate = folder.isEmpty ? "\(cleaned).md" : "\(folder)/\(cleaned).md"
+        guard candidate != path else { return path }
+        do {
+            try store.rename(path: path, to: candidate)
+            refresh()
+            return candidate
+        } catch FileStoreError.alreadyExists(let existing) {
+            errorMessage = "Es gibt schon eine Notiz namens \(existing)."
+            return nil
+        } catch {
+            errorMessage = "Umbenennen fehlgeschlagen: \(error)"
+            return nil
+        }
+    }
+
+    func deleteNote(path: String) {
+        guard let store else {
+            errorMessage = "Öffne zuerst einen Vault."
+            return
+        }
+        do {
+            try store.delete(path: path)
+            refresh()
+        } catch {
+            errorMessage = "Löschen fehlgeschlagen: \(error)"
+        }
+    }
+
     /// Stores pasted/imported image bytes in `attachments/` and returns the
     /// `![[…]]` snippet to insert.
     func storeImage(data: Data, originalName: String?, fileExtension: String) -> String? {

@@ -100,6 +100,9 @@ struct NoteListView: View {
     @State private var isPickingFolder = false
     @State private var isShowingSettings = false
     @State private var query = ""
+    @State private var renaming: NoteSummary?
+    @State private var renameText = ""
+    @State private var deleting: NoteSummary?
 
     /// Notes whose title or preview contains the query.
     private var visibleNotes: [NoteSummary] {
@@ -117,6 +120,14 @@ struct NoteListView: View {
         formatter.dateFormat = "M/d/yy h:mm a"
         return formatter
     }()
+
+    private var renameIsPresented: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    private var deleteIsPresented: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
 
     private var headerTitle: String {
         let name = vault.vaultName ?? "All Notes"
@@ -176,6 +187,19 @@ struct NoteListView: View {
                                     timestamp: note.modified.map { Self.dateFormatter.string(from: $0) } ?? "")
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                renameText = note.title
+                                renaming = note
+                            } label: {
+                                Label("Umbenennen", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                deleting = note
+                            } label: {
+                                Label("Löschen", systemImage: "trash")
+                            }
+                        }
                         Rectangle()
                             .fill(palette.hairline)
                             .frame(height: 0.5)
@@ -253,6 +277,29 @@ struct NoteListView: View {
             SettingsSheet(palette: palette) { isPickingFolder = true }
         }
         .task { vault.restoreIfNeeded() }
+        .alert("Notiz umbenennen", isPresented: renameIsPresented) {
+            TextField("Titel", text: $renameText)
+            Button("Umbenennen") {
+                if let note = renaming {
+                    vault.rename(path: note.path, to: renameText)
+                }
+                renaming = nil
+            }
+            Button("Abbrechen", role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog("Notiz löschen?",
+                            isPresented: deleteIsPresented,
+                            titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                if let note = deleting {
+                    vault.deleteNote(path: note.path)
+                }
+                deleting = nil
+            }
+            Button("Abbrechen", role: .cancel) { deleting = nil }
+        } message: {
+            Text(deleting?.title ?? "")
+        }
         .task {
             #if DEBUG
             if let argument = ProcessInfo.processInfo.arguments

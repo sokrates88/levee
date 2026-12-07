@@ -146,6 +146,32 @@ public final class FileStore {
         try Data(text.utf8).write(to: url, options: .atomic)
     }
 
+    /// Moves a note to another path inside the vault. An existing file is
+    /// never overwritten, so a rename cannot swallow another note.
+    public func rename(path: String, to newPath: String) throws {
+        guard newPath.lowercased().hasSuffix(".md") else {
+            throw FileStoreError.notMarkdown(newPath)
+        }
+        let source = try resolve(path)
+        let target = try resolve(newPath)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            throw FileStoreError.unreadable(path)
+        }
+        guard !FileManager.default.fileExists(atPath: target.path) else {
+            throw FileStoreError.alreadyExists(newPath)
+        }
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: source, to: target)
+    }
+
+    /// Deletes a note. A file that is already gone is not an error.
+    public func delete(path: String) throws {
+        let url = try resolve(path)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
     public func ensureFolder(path: String) throws {
         let url = try resolve(path)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
