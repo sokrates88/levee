@@ -1,11 +1,11 @@
 # Levee — Status
 
-Last checkpoint: 2026-12-07, 00:55 CET (first local build and launch on Xcode 14.2 / iOS 16.2)
+Last checkpoint: 2026-12-07, 01:30 CET (search, rename/delete, wikilink autocomplete, typography calibrated against the reference)
 Last checkpoint: 2026-12-06, 09:35 CET (first screenshots of the app running; three bugs found and fixed)
 
 ## Verified
 
-### Locally — `./scripts/verify-local.sh` → 109 checks, all green
+### Locally — `./scripts/verify-local.sh` → 126 checks, all green
 
 Runs on a bare Command Line Tools install (no Xcode, no XCTest).
 
@@ -13,13 +13,16 @@ Runs on a bare Command Line Tools install (no Xcode, no XCTest).
   `MarkerVisibility` (default ON hides markers on the caret line), no
   overlapping *inline* spans (block containers may contain them), 76 800
   characters scanned in ~0.13 s.
-- **VaultKit** (74 checks): byte-identical round trip over 4 fixtures, UTF-8
+- **VaultKit** (91 checks): byte-identical round trip over 4 fixtures, UTF-8
   BOM / Latin-1 / CRLF preservation, frontmatter splice that keeps comments and
   body, wikilink parsing, path resolution, attachment naming and de-duplication,
   vault tree rules, `.obsidian` and `attachments/` excluded from notes,
   iCloud placeholder handling, title/snippet/tag/backlink index, store
   create/read/save/unchanged/conflict, CRLF survives a store round trip, paths
-  outside the vault are rejected, bookmarks save/resolve/clear.
+  outside the vault are rejected, bookmarks save/resolve/clear, rename keeps the
+  bytes and refuses to overwrite, delete is idempotent, and the wikilink
+  autocomplete's context/completion/matching rules (a closed `[[…]]` before the
+  caret suggests nothing, an empty `[[` offers every title).
 
 ### Locally — Xcode 14.2, iOS 16.2 simulator
 
@@ -28,6 +31,14 @@ Runs on a bare Command Line Tools install (no Xcode, no XCTest).
 (macOS 12.7.6, Xcode 14.2, deployment target 16.0). The app installs into the
 iPhone 14 simulator and launches with `--demo`; the note list and the demo note
 render. Screenshots: `build/screens/lokal-0*.png`.
+
+Since that first launch the note list got a search field, notes got
+rename/delete from a long-press menu, the info button in the editor opens a
+sheet with path, character and word count, the typography was pulled back to the
+reference (no extra paragraph spacing on top of the source's blank line, 1.5 line
+height), and typing `[[` offers note titles in a strip above the keyboard.
+Dark mode was checked on the note list: dark paper with light text, no leftover
+dark text on a dark background.
 
 Two things had to be right for this: the project file must be in the classic
 format (Xcode 14 cannot read `objectVersion 77` / synchronized root groups), and
