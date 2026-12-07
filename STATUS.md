@@ -37,8 +37,12 @@ rename/delete from a long-press menu, the info button in the editor opens a
 sheet with path, character and word count, the typography was pulled back to the
 reference (no extra paragraph spacing on top of the source's blank line, 1.5 line
 height), and typing `[[` offers note titles in a strip above the keyboard.
-Dark mode was checked on the note list: dark paper with light text, no leftover
-dark text on a dark background.
+Dark mode was checked on the note list and on the sidebar: dark paper with light
+text, no leftover dark text on a dark background. The list became a real `List`
+so a note can be swiped (left: Delete/Rename, right: Pin); pinned notes sort above
+a NOTES divider and are kept in `UserDefaults`. A swipe from the left edge opens a
+library drawer with the vault's folders and then its tags, and the editor scrolls
+to keep two empty lines under the caret.
 
 Two things had to be right for this: the project file must be in the classic
 format (Xcode 14 cannot read `objectVersion 77` / synchronized root groups), and
