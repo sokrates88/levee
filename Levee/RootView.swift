@@ -108,7 +108,7 @@ struct NoteListView: View {
     @State private var selectedTag: String?
     /// False right after a note closes: the back-swipe that closed it must not
     /// be read as the drawer's opener.
-    @State private var edgeArmed = true
+
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -213,8 +213,24 @@ struct NoteListView: View {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
+                        // Notes puts the way back to the folders above the
+                        // title. The edge swipe is gone: it kept stealing the
+                        // system's back-swipe out of a note.
+                        Button {
+                            openSidebar()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text("Folders")
+                                    .font(.system(size: 17, weight: .regular))
+                            }
+                            .foregroundStyle(palette.accentText)
+                            .frame(height: 34)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         Spacer()
-                        CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
                         CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
                     }
                     Text(libraryTitle)
@@ -249,21 +265,6 @@ struct NoteListView: View {
                     .onTapGesture { closeSidebar() }
 
                 sidebar
-            }
-        }
-        .overlay(alignment: .leading) {
-            // Only there while the list is the top of the stack, and only once
-            // the return from a note has settled — the back-swipe used to be
-            // caught here and open the drawer instead.
-            if path.isEmpty && edgeArmed {
-                edgeOpener
-            }
-        }
-        .onChange(of: path.isEmpty) { isEmpty in
-            guard isEmpty else { return }
-            edgeArmed = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                edgeArmed = true
             }
         }
         .navigationDestination(for: String.self) { notePath in
@@ -536,27 +537,6 @@ struct NoteListView: View {
         .listRowSeparator(.hidden)
     }
 
-    /// The system has no inert swipe-from-the-edge, so a narrow strip at the
-    /// left border listens for the gesture. It is kept to 14 pt so a row's own
-    /// swipe still starts on the row.
-    private var edgeOpener: some View {
-        Color.clear
-            .frame(width: 14)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 10)
-                    .onEnded { value in
-                        guard !isSidebarOpen,
-                              path.isEmpty,
-                              edgeArmed,
-                              value.translation.width > 50,
-                              abs(value.translation.width) > abs(value.translation.height) else { return }
-                        openSidebar()
-                    }
-            )
-            .ignoresSafeArea()
-    }
-
     private var sidebar: some View {
         SidebarPanel(palette: palette,
                      folders: vault.folders,
@@ -665,7 +645,7 @@ struct EditorScreen: View {
     /// no longer costs everything since the note was opened.
     @State private var autosave: Task<Void, Never>?
     @State private var isShowingInfo = false
-    @State private var pendingCommand: EditorCommand?
+    @StateObject private var bridge = EditorBridge()
     @State private var tableEdit: TableEdit?
     @State private var isEditing = false
 
@@ -673,7 +653,7 @@ struct EditorScreen: View {
     struct TableEdit: Identifiable {
         let id = UUID()
         let range: NSRange
-        let lines: [String]
+        let rows: [[String]]
     }
 
     /// Writes an edited table back into the text, in place.
@@ -681,7 +661,16 @@ struct EditorScreen: View {
         let ns = text as NSString
         guard edit.range.location <= ns.length,
               NSMaxRange(edit.range) <= ns.length else { return }
-        let replacement = TableMarkdown.lines(from: rows).joined(separator: "\n")
+        var replacement = TableMarkdown.lines(from: rows).joined(separator: "\n")
+        if edit.range.length == 0 {
+            // A new table needs a line of its own, or it fuses with the
+            // paragraph the caret was in.
+            let previous = edit.range.location > 0
+                ? ns.substring(with: NSRange(location: edit.range.location - 1, length: 1))
+                : "\n"
+            if previous != "\n" { replacement = "\n" + replacement }
+            replacement += "\n"
+        }
         text = ns.replacingCharacters(in: edit.range, with: replacement)
         scheduleAutosave()
     }
@@ -714,11 +703,10 @@ struct EditorScreen: View {
                                  vault.image(for: source, notePath: note.path)
                              },
                              noteTitles: vault.notes.map(\.title),
-                             pendingCommand: $pendingCommand,
+                             bridge: bridge,
                              isEditing: $isEditing,
-                             onTableEdit: { range, lines in
-                                 tableEdit = TableEdit(range: range,
-                                                       lines: lines)
+                             onTableEdit: { range, rows in
+                                 tableEdit = TableEdit(range: range, rows: rows)
                              })
                 .background(palette.background)
                 // `overlay`, not `safeAreaInset`: the bar has to float above the
@@ -727,7 +715,7 @@ struct EditorScreen: View {
                 .overlay(alignment: .bottom) {
                     if settings.showsFormattingBar && isEditing {
                         FormattingBar(palette: palette) { command in
-                            pendingCommand = command
+                            bridge.perform(command)
                         }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -735,12 +723,26 @@ struct EditorScreen: View {
                 .animation(.spring(response: 0.28, dampingFraction: 0.9), value: isEditing)
         }
         .background(palette.background)
+        .background(PopGestureEnabler().frame(width: 0, height: 0))
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .task { load() }
+        .task {
+            load()
+            #if DEBUG
+            if let argument = ProcessInfo.processInfo.arguments
+                .first(where: { $0.hasPrefix("--command=") }),
+               let command = EditorCommand(named: String(argument.dropFirst("--command=".count))) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    bridge.perform(command)
+                }
+            }
+            #endif
+        }
         .onDisappear {
             autosave?.cancel()
             saveIfNeeded()
+            // A table sheet belongs to this note only.
+            tableEdit = nil
         }
         .onChange(of: text) { _ in scheduleAutosave() }
         .onChange(of: scenePhase) { phase in
@@ -749,17 +751,9 @@ struct EditorScreen: View {
                 saveIfNeeded()
             }
         }
-        .onAppear {
-            if CommandLine.arguments.contains("--show-table"), tableEdit == nil {
-                tableEdit = TableEdit(range: NSRange(location: 0, length: 0),
-                                      lines: ["| Montag | Dienstag | Mittwoch |",
-                                              "| --- | --- | --- |",
-                                              "| Mathe | Deutsch | |"])
-            }
-        }
         .sheet(item: $tableEdit) { edit in
             TableEditorSheet(palette: palette,
-                             rows: TableMarkdown.rows(from: edit.lines),
+                             rows: edit.rows,
                              onSave: { rows in
                                  replaceTable(edit, with: rows)
                                  tableEdit = nil
@@ -1203,3 +1197,37 @@ struct TrashView: View {
     }
 }
 
+
+/// Hiding the navigation bar also switches off the interactive pop gesture, so
+/// swiping out of a note did nothing. This puts it back, and only lets it run
+/// while there is something to pop.
+struct PopGestureEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController {
+        let controller = UIViewController()
+        controller.view.backgroundColor = .clear
+        controller.view.isUserInteractionEnabled = false
+        DispatchQueue.main.async { attach(controller, coordinator: context.coordinator) }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        DispatchQueue.main.async { attach(controller, coordinator: context.coordinator) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    private func attach(_ controller: UIViewController, coordinator: Coordinator) {
+        guard let navigation = controller.navigationController else { return }
+        coordinator.navigation = navigation
+        navigation.interactivePopGestureRecognizer?.isEnabled = true
+        navigation.interactivePopGestureRecognizer?.delegate = coordinator
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var navigation: UINavigationController?
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigation?.viewControllers.count ?? 0) > 1
+        }
+    }
+}

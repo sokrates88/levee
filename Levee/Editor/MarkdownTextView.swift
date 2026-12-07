@@ -26,12 +26,12 @@ struct MarkdownTextView: UIViewRepresentable {
     var imageProvider: (String) -> UIImage?
     /// Titles offered after a typed `[[`.
     var noteTitles: [String] = []
-    /// A formatting button waiting to be carried out by the coordinator.
-    var pendingCommand: Binding<EditorCommand?> = .constant(nil)
+    /// The bar's live line into this view.
+    var bridge: EditorBridge?
     /// Whether the keyboard is up, so the bar knows when to show.
     var isEditing: Binding<Bool> = .constant(false)
     /// Called with the table under the caret, so a sheet can edit its cells.
-    var onTableEdit: ((NSRange, [String]) -> Void)?
+    var onTableEdit: ((NSRange, [[String]]) -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
         let view = PasteAwareTextView(usingTextLayoutManager: true)
@@ -57,6 +57,7 @@ struct MarkdownTextView: UIViewRepresentable {
         context.coordinator.apply(to: view, text: text,
                                   hideActiveLineMarkers: hideActiveLineMarkers,
                                   palette: palette)
+        context.coordinator.attach(bridge: bridge, to: view)
         #if DEBUG
         // The simulator cannot be typed into, so a launch argument opens the
         // keyboard to make the bar visible in a screenshot.
@@ -87,10 +88,6 @@ struct MarkdownTextView: UIViewRepresentable {
             context.coordinator.insert(insertion, into: view)
         }
 
-        if let command = pendingCommand.wrappedValue {
-            pendingCommand.wrappedValue = nil
-            context.coordinator.applyCommand(command, in: view)
-        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -116,6 +113,22 @@ struct MarkdownTextView: UIViewRepresentable {
             self.parent = parent
         }
 
+        func attach(bridge: EditorBridge?, to view: UITextView) {
+            bridge?.send = { [weak self, weak view] command in
+                guard let self, let view else { return }
+                self.applyCommand(command, in: view)
+            }
+        }
+
+        /// Hands the buffer back to SwiftUI after the current run loop, never
+        /// from inside a view update.
+        private func publish(_ text: String) {
+            let binding = parent.$text
+            DispatchQueue.main.async {
+                if binding.wrappedValue != text { binding.wrappedValue = text }
+            }
+        }
+
         // MARK: Insertion (picker embeds, dropped images)
 
         func insert(_ string: String, into textView: UITextView) {
@@ -124,11 +137,11 @@ struct MarkdownTextView: UIViewRepresentable {
                   let end = textView.position(from: start, offset: range.length),
                   let textRange = textView.textRange(from: start, to: end) else {
                 textView.text += string
-                parent.text = textView.text
+                publish(textView.text)
                 return
             }
             textView.replace(textRange, withText: string)
-            parent.text = textView.text
+            publish(textView.text)
             apply(to: textView, text: textView.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
@@ -220,6 +233,13 @@ struct MarkdownTextView: UIViewRepresentable {
         /// Carries out one button from the formatting bar. The buffer stays the
         /// source of truth: a command edits characters, it never stores styling.
         func applyCommand(_ command: EditorCommand, in textView: UITextView) {
+            // A tap on the bar can leave the caret where the finger was, or the
+            // view without one at all; work from the last real caret instead.
+            let length = (textView.text as NSString).length
+            if textView.selectedRange.location > length
+                || NSMaxRange(textView.selectedRange) > length {
+                textView.selectedRange = NSRange(location: min(lastCaret, length), length: 0)
+            }
             switch command {
             case .bold:
                 wrap("**", "**", in: textView)
@@ -234,10 +254,14 @@ struct MarkdownTextView: UIViewRepresentable {
             case .checklist:
                 prefixLines(in: textView) { _ in "- [ ] " }
             case .table:
+                // Always through the sheet: an empty template on the page was
+                // just an invisible band with no way to type into it.
                 if let block = tableBlock(at: textView.selectedRange.location, in: textView.text) {
-                    parent.onTableEdit?(block.range, block.lines)
+                    parent.onTableEdit?(block.range, TableMarkdown.rows(from: block.lines))
                 } else {
-                    insertTable(in: textView)
+                    // A new table starts as an empty two-by-two grid in the
+                    // sheet, not as an invisible skeleton on the page.
+                    parent.onTableEdit?(textView.selectedRange, [["", ""], ["", ""]])
                 }
             case .dismissKeyboard:
                 textView.resignFirstResponder()
@@ -246,6 +270,8 @@ struct MarkdownTextView: UIViewRepresentable {
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
                   palette: parent.palette)
             keepRoomBelowCaret(in: textView)
+            lastCaret = textView.selectedRange.location
+            publish(textView.text)
         }
 
         /// Wraps the selection — or the word under the caret — and unwraps it
@@ -271,7 +297,7 @@ struct MarkdownTextView: UIViewRepresentable {
                     textView.text = ns.replacingCharacters(in: full, with: inner)
                     textView.selectedRange = NSRange(location: full.location,
                                                      length: (inner as NSString).length)
-                    parent.text = textView.text
+                    publish(textView.text)
                     return
                 }
             }
@@ -280,7 +306,7 @@ struct MarkdownTextView: UIViewRepresentable {
             textView.text = ns.replacingCharacters(in: target, with: open + inner + close)
             textView.selectedRange = NSRange(location: target.location + openLength,
                                              length: (inner as NSString).length)
-            parent.text = textView.text
+            publish(textView.text)
         }
 
         private func wordRange(at location: Int, in ns: NSString) -> NSRange {
@@ -311,7 +337,7 @@ struct MarkdownTextView: UIViewRepresentable {
             textView.text = ns.replacingCharacters(in: paragraph, with: mapped)
             textView.selectedRange = NSRange(location: paragraph.location,
                                              length: (mapped as NSString).length)
-            parent.text = textView.text
+            publish(textView.text)
         }
 
         /// The table the caret sits in — the whole block, so the sheet can
@@ -339,20 +365,6 @@ struct MarkdownTextView: UIViewRepresentable {
             return nil
         }
 
-        private func insertTable(in textView: UITextView) {
-            let template = "|  |  |\n| --- | --- |\n|  |  |\n"
-            let ns = textView.text as NSString
-            let selection = textView.selectedRange
-            let needsBreak: Bool = {
-                guard selection.location > 0 else { return false }
-                return ns.substring(with: NSRange(location: selection.location - 1, length: 1)) != "\n"
-            }()
-            let insertion = (needsBreak ? "\n" : "") + template
-            textView.text = ns.replacingCharacters(in: selection, with: insertion)
-            textView.selectedRange = NSRange(location: selection.location + (insertion as NSString).length,
-                                             length: 0)
-            parent.text = textView.text
-        }
 
         // MARK: Wikilink suggestions
 

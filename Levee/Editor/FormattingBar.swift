@@ -14,6 +14,36 @@ enum EditorCommand: Equatable {
     case dismissKeyboard
 }
 
+/// Carries a tap on the bar straight into the live text view.
+///
+/// The bar used to hand its command to SwiftUI state, which was then picked up
+/// inside `updateUIView`. Changing the buffer from there made SwiftUI drop the
+/// change, so the button looked dead while the caret jumped — the view is
+/// addressed directly now.
+final class EditorBridge: ObservableObject {
+    var send: ((EditorCommand) -> Void)?
+    func perform(_ command: EditorCommand) { send?(command) }
+}
+
+#if DEBUG
+extension EditorCommand {
+    /// Lets a launch argument exercise the bar without a finger: the simulator
+    /// cannot be tapped.
+    init?(named name: String) {
+        switch name {
+        case "bold": self = .bold
+        case "italic": self = .italic
+        case "underline": self = .underline
+        case "bulletList": self = .bulletList
+        case "numberedList": self = .numberedList
+        case "checklist": self = .checklist
+        case "table": self = .table
+        default: return nil
+        }
+    }
+}
+#endif
+
 /// The floating bar above the keyboard: the six edits worth a finger's reach.
 /// Rounded, floating and only there while writing.
 struct FormattingBar: View {
@@ -48,6 +78,7 @@ struct FormattingBar: View {
                 )
                 .shadow(color: .black.opacity(0.14), radius: 14, y: 5)
         )
+        .contentShape(Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
