@@ -145,7 +145,7 @@ struct NoteListView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(palette.tertiaryText)
-                TextField("Suche", text: $query)
+                TextField("Search", text: $query)
                     .font(LeveeFont.body())
                     .foregroundStyle(palette.text)
                     .textInputAutocapitalization(.never)
@@ -192,12 +192,12 @@ struct NoteListView: View {
                                 renameText = note.title
                                 renaming = note
                             } label: {
-                                Label("Umbenennen", systemImage: "pencil")
+                                Label("Rename", systemImage: "pencil")
                             }
                             Button(role: .destructive) {
                                 deleting = note
                             } label: {
-                                Label("Löschen", systemImage: "trash")
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                         Rectangle()
@@ -207,7 +207,7 @@ struct NoteListView: View {
                     }
 
                     if visibleNotes.isEmpty && !query.isEmpty {
-                        Text("Keine Notiz enthält \(query.trimmingCharacters(in: .whitespaces))")
+                        Text("No note contains \(query.trimmingCharacters(in: .whitespaces))")
                             .lineLimit(2)
                             .font(LeveeFont.snippet())
                             .foregroundStyle(palette.secondaryText)
@@ -270,41 +270,44 @@ struct NoteListView: View {
             case .success(let urls):
                 if let url = urls.first { vault.open(url: url) }
             case .failure(let error):
-                vault.errorMessage = "Ordner konnte nicht geöffnet werden: \(error.localizedDescription)"
+                vault.errorMessage = "Could not open the folder: \(error.localizedDescription)"
             }
         }
         .sheet(isPresented: $isShowingSettings) {
             SettingsSheet(palette: palette) { isPickingFolder = true }
         }
         .task { vault.restoreIfNeeded() }
-        .alert("Notiz umbenennen", isPresented: renameIsPresented) {
-            TextField("Titel", text: $renameText)
-            Button("Umbenennen") {
+        .alert("Rename note", isPresented: renameIsPresented) {
+            TextField("Title", text: $renameText)
+            Button("Rename") {
                 if let note = renaming {
                     vault.rename(path: note.path, to: renameText)
                 }
                 renaming = nil
             }
-            Button("Abbrechen", role: .cancel) { renaming = nil }
+            Button("Cancel", role: .cancel) { renaming = nil }
         }
-        .confirmationDialog("Notiz löschen?",
+        .confirmationDialog("Delete note?",
                             isPresented: deleteIsPresented,
                             titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 if let note = deleting {
                     vault.deleteNote(path: note.path)
                 }
                 deleting = nil
             }
-            Button("Abbrechen", role: .cancel) { deleting = nil }
+            Button("Cancel", role: .cancel) { deleting = nil }
         } message: {
             Text(deleting?.title ?? "")
         }
         .task {
             #if DEBUG
-            if let argument = ProcessInfo.processInfo.arguments
-                .first(where: { $0.hasPrefix("--search=") }) {
+            let arguments = ProcessInfo.processInfo.arguments
+            if let argument = arguments.first(where: { $0.hasPrefix("--search=") }) {
                 query = String(argument.dropFirst("--search=".count))
+            }
+            if arguments.contains("--show-settings") {
+                isShowingSettings = true
             }
             #endif
         }
@@ -506,15 +509,15 @@ struct SettingsSheet: View {
                 }
 
                 Section("Vault") {
-                    LabeledContent("Ordner", value: vault.vaultName ?? "Keiner geöffnet")
-                    Button("Anderen Ordner wählen") {
+                    LabeledContent("Folder", value: vault.vaultName ?? "None open")
+                    Button("Choose another folder") {
                         dismiss()
                         onPickFolder()
                     }
                 }
 
                 Section("Attachments") {
-                    LabeledContent("Ablage", value: settings.attachmentFolder + "/")
+                    LabeledContent("Attachments", value: settings.attachmentFolder + "/")
                 }
             }
             .navigationTitle("Settings")
@@ -546,23 +549,23 @@ struct NoteInfoSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Notiz") {
-                    LabeledContent("Titel", value: note.title)
-                    LabeledContent("Pfad", value: note.path)
+                Section("Note") {
+                    LabeledContent("Title", value: note.title)
+                    LabeledContent("Path", value: note.path)
                 }
-                Section("Inhalt") {
-                    LabeledContent("Zeichen", value: "\(text.count)")
-                    LabeledContent("Wörter", value: "\(words)")
+                Section("Content") {
+                    LabeledContent("Characters", value: "\(text.count)")
+                    LabeledContent("Words", value: "\(words)")
                 }
                 if let modified = note.modified {
-                    Section("Geändert") {
+                    Section("Modified") {
                         Text(modified.formatted(date: .abbreviated, time: .shortened))
                             .foregroundStyle(palette.secondaryText)
                     }
                 }
                 if note.isCloudPlaceholder {
                     Section {
-                        Text("Noch nicht von iCloud geladen — der Inhalt kommt beim Öffnen.")
+                        Text("Not downloaded from iCloud yet — the content arrives when the note is opened.")
                             .font(LeveeFont.snippet())
                             .foregroundStyle(palette.secondaryText)
                     }
@@ -572,7 +575,7 @@ struct NoteInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
+                    Button("Done") { dismiss() }
                 }
             }
         }

@@ -146,10 +146,10 @@ final class VaultStore: ObservableObject {
             refresh()
             return outcome
         } catch FileStoreError.conflict {
-            errorMessage = "Die Notiz wurde inzwischen anderswo geändert."
+            errorMessage = "The note was changed somewhere else in the meantime."
             return .conflict
         } catch {
-            errorMessage = "Speichern fehlgeschlagen: \(error)"
+            errorMessage = "Could not save: \(error)"
             return nil
         }
     }
@@ -179,7 +179,7 @@ final class VaultStore: ObservableObject {
     @discardableResult
     func createNote(named name: String = "Untitled") -> String? {
         guard let store else {
-            errorMessage = "Öffne zuerst einen Vault (Ordner-Symbol oben), dann legt + eine Notiz darin an."
+            errorMessage = "Open a vault first (folder button at the top) — then + can create a note in it."
             return nil
         }
         var candidate = "\(name).md"
@@ -193,7 +193,7 @@ final class VaultStore: ObservableObject {
             refresh()
             return candidate
         } catch {
-            errorMessage = "Notiz konnte nicht angelegt werden: \(error)"
+            errorMessage = "Could not create the note: \(error)"
             return nil
         }
     }
@@ -204,7 +204,7 @@ final class VaultStore: ObservableObject {
     @discardableResult
     func rename(path: String, to title: String) -> String? {
         guard let store else {
-            errorMessage = "Öffne zuerst einen Vault."
+            errorMessage = "Open a vault first."
             return nil
         }
         let cleaned = title
@@ -220,24 +220,24 @@ final class VaultStore: ObservableObject {
             refresh()
             return candidate
         } catch FileStoreError.alreadyExists(let existing) {
-            errorMessage = "Es gibt schon eine Notiz namens \(existing)."
+            errorMessage = "A note named \(existing) already exists."
             return nil
         } catch {
-            errorMessage = "Umbenennen fehlgeschlagen: \(error)"
+            errorMessage = "Rename failed: \(error)"
             return nil
         }
     }
 
     func deleteNote(path: String) {
         guard let store else {
-            errorMessage = "Öffne zuerst einen Vault."
+            errorMessage = "Open a vault first."
             return
         }
         do {
             try store.delete(path: path)
             refresh()
         } catch {
-            errorMessage = "Löschen fehlgeschlagen: \(error)"
+            errorMessage = "Delete failed: \(error)"
         }
     }
 
@@ -245,7 +245,7 @@ final class VaultStore: ObservableObject {
     /// `![[…]]` snippet to insert.
     func storeImage(data: Data, originalName: String?, fileExtension: String) -> String? {
         guard let store else {
-            errorMessage = "Öffne zuerst einen Vault, dann lassen sich Bilder ablegen."
+            errorMessage = "Open a vault first, then images can be stored."
             return nil
         }
         do {
@@ -255,7 +255,7 @@ final class VaultStore: ObservableObject {
                                                  folder: Attachments.defaultFolder)
             return Attachments.obsidianEmbed(path: path)
         } catch {
-            errorMessage = "Bild konnte nicht gespeichert werden: \(error)"
+            errorMessage = "Could not store the image: \(error)"
             return nil
         }
     }
