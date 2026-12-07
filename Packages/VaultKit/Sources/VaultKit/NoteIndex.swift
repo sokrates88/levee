@@ -90,13 +90,46 @@ public struct NoteIndex {
         return NoteIndex(entries: entries)
     }
 
-    /// The raw first lines, like the reference list shows them: the reader
-    /// recognises their own Markdown, not a prettified summary.
+    /// The first lines as readable prose. Block and inline markers are dropped
+    /// the same way the editor hides them, so the list reads like the note:
+    /// `## Currently reading - [[The Order of Time]]` becomes
+    /// `Currently reading - The Order of Time`.
     public static func snippet(of text: String, limit: Int = 3) -> String {
         let lines = text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && $0 != "---" && !$0.hasPrefix("title:") }
+            .filter { !$0.hasPrefix("# ") }        // the H1 is the note title
+            .map { plain($0) }
+            .filter { !$0.isEmpty }
         return lines.prefix(limit).joined(separator: " ")
+    }
+
+    /// Strips Markdown syntax from one line of prose, keeping the words.
+    public static func plain(_ line: String) -> String {
+        var text = line
+        while let first = text.first, first == "#" || first == ">" {
+            text.removeFirst()
+        }
+        for prefix in ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ "] where text.hasPrefix(prefix) {
+            text.removeFirst(prefix.count)
+            break
+        }
+        if let ordered = text.range(of: "^[0-9]{1,3}\\. ", options: .regularExpression) {
+            text.removeSubrange(ordered)
+        }
+        text = replacing("!?\\[\\[[^\\]|#]*(?:#[^\\]|]*)?\\|([^\\]]*)\\]\\]", in: text)   // [[x|alias]]
+        text = replacing("!?\\[\\[([^\\]|#]*)(?:#[^\\]|]*)?\\]\\]", in: text)           // [[x]]
+        text = replacing("\\[([^\\]]*)\\]\\([^)]*\\)", in: text)                        // [text](url)
+        for marker in ["**", "__", "`", "*", "_"] {
+            text = text.replacingOccurrences(of: marker, with: "")
+        }
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func replacing(_ pattern: String, in text: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "$1")
     }
 
     /// Inline `#tags`, excluding headings and fenced code.

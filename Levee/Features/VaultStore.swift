@@ -178,7 +178,10 @@ final class VaultStore: ObservableObject {
 
     @discardableResult
     func createNote(named name: String = "Untitled") -> String? {
-        guard let store else { return nil }
+        guard let store else {
+            errorMessage = "Öffne zuerst einen Vault (Ordner-Symbol oben), dann legt + eine Notiz darin an."
+            return nil
+        }
         var candidate = "\(name).md"
         var counter = 2
         while store.exists(path: candidate) {
@@ -220,12 +223,12 @@ enum DemoNotes {
     static let summaries: [NoteSummary] = [
         NoteSummary(path: "Welcome.md",
                     title: "Welcome to Levee ✦",
-                    snippet: "A fast, focused home for your **Markdown** notes — the plain-text files you already keep in iCloud or on your device.",
+                    snippet: NoteIndex.snippet(of: DemoNotes.welcome),
                     modified: Date(),
                     isCloudPlaceholder: false),
         NoteSummary(path: "Reading List.md",
                     title: "Reading List 📚",
-                    snippet: "## Currently reading - [[The Order of Time]] — Carlo Rovelli",
+                    snippet: NoteIndex.snippet(of: DemoNotes.readingList),
                     modified: Date().addingTimeInterval(-3600),
                     isCloudPlaceholder: false)
     ]
