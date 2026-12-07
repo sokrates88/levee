@@ -1,6 +1,6 @@
 # WEITER — Übergabe an den nächsten Chat
 
-Stand: 7. Dezember 2026, 01:30 CET. Diese Datei ist für den nächsten Chat geschrieben.
+Stand: 7. Dezember 2026, 02:15 CET. Diese Datei ist für den nächsten Chat geschrieben.
 Lies sie **zuerst**, dann `STATUS.md` (Stand dort: 6. Dezember, 09:35 — die App-Beschreibung
 stimmt weiter, die Umgebungsangaben sind veraltet).
 
@@ -36,6 +36,24 @@ Letzter Commit `90dc4a3` ist gepusht.
   oder Wischen nach links.
 - Der Editor scrollt beim Tippen so, dass immer etwa **zwei leere Zeilen** zwischen
   der Schreibzeile und der Tastatur bleiben.
+
+**Neu in der zweiten Runde** (Feedback vom Gerät):
+
+- Zurückwischen aus einer Notiz öffnet nicht mehr die Sidebar.
+- Der Titel einer Notiz ist ihre erste Zeile (Liste und Editor-Kopf), nicht mehr
+  „Untitled" bzw. der Dateiname. Die Datei behält ihren Namen.
+- Formatierungsleiste über der Tastatur (B, I, U, Listen, Checkliste, Tabelle),
+  schwebend und abgerundet, in den Einstellungen abschaltbar.
+- Tabellen werden als Raster gezeichnet: Spaltenbreite = breiteste Zelle,
+  kürzere Zellen per Kerning aufgefüllt, Kopfzeile hinterlegt, `|---|` versteckt.
+  Der Text bleibt unangetastet, Zellen bleiben direkt editierbar.
+- Startseite im Stil von Apple Notes: grosse Überschrift, Karten je Datumsgruppe
+  (Pinned, Today, Yesterday, Previous 7 / 30 Days, Monat), Zeile mit Titel,
+  Uhrzeit/Datum + Snippet und Ordner; unten „N Notes" und ein Stift-Knopf.
+- Löschen: Wischen nach links zeigt einen roten Delete-Knopf; durchwischen löscht
+  ohne Nachfrage in `.trash/` **im Vault** (damit es in iCloud stimmt).
+  Sidebar → „Recently Deleted" listet sie, Wiederherstellen legt sie zurück
+  (bei belegtem Namen mit „ 2").
 
 Die IPA aus der CI liegt frisch in `build/ipa/Levee-unsigned.ipa`
 (`MinimumOSVersion 16.0`, arm64, Bundle `app.levee.editor`) — für SideStore
@@ -146,10 +164,13 @@ Das ist die iOS-16-Umstellung. Sie ist **noch nicht gebaut und nicht gepusht**.
   sichtbar gemacht (`--show-sidebar`, `--pin=<pfad>`) und im Screenshot geprüft, aber
   **nicht mit echten Fingern bedient** — im Simulator lässt sich nicht tippen und
   nicht wischen. Auf dem Gerät zuerst prüfen:
-  1. Notiz nach links wischen → Löschen/Umbenennen.
+  1. Notiz nach links wischen → roter Delete-Knopf, durchwischen löscht sofort.
   2. Notiz nach rechts wischen → Pin, Notiz springt nach oben.
   3. Vom linken Rand wischen → Sidebar; Ordner/Tag antippen filtert.
   4. Lange Notiz: Cursor hat beim Tippen zwei Zeilen Luft über der Tastatur.
+5. Formatierungsleiste: Text markieren, B/I/U drücken; Tabelle einfügen und in
+   eine Zelle tippen.
+6. Sidebar → Recently Deleted: löschen, wiederherstellen.
 
 ## Nützliche Befehle
 

@@ -1,11 +1,11 @@
 # Levee — Status
 
-Last checkpoint: 2026-12-07, 01:30 CET (search, rename/delete, wikilink autocomplete, typography calibrated against the reference)
+Last checkpoint: 2026-12-07, 02:15 CET (formatting bar, rendered tables, Notes-style home screen, vault trash)
 Last checkpoint: 2026-12-06, 09:35 CET (first screenshots of the app running; three bugs found and fixed)
 
 ## Verified
 
-### Locally — `./scripts/verify-local.sh` → 126 checks, all green
+### Locally — `./scripts/verify-local.sh` → 143 checks, all green
 
 Runs on a bare Command Line Tools install (no Xcode, no XCTest).
 
@@ -13,7 +13,7 @@ Runs on a bare Command Line Tools install (no Xcode, no XCTest).
   `MarkerVisibility` (default ON hides markers on the caret line), no
   overlapping *inline* spans (block containers may contain them), 76 800
   characters scanned in ~0.13 s.
-- **VaultKit** (91 checks): byte-identical round trip over 4 fixtures, UTF-8
+- **VaultKit** (108 checks): byte-identical round trip over 4 fixtures, UTF-8
   BOM / Latin-1 / CRLF preservation, frontmatter splice that keeps comments and
   body, wikilink parsing, path resolution, attachment naming and de-duplication,
   vault tree rules, `.obsidian` and `attachments/` excluded from notes,
@@ -22,7 +22,11 @@ Runs on a bare Command Line Tools install (no Xcode, no XCTest).
   outside the vault are rejected, bookmarks save/resolve/clear, rename keeps the
   bytes and refuses to overwrite, delete is idempotent, and the wikilink
   autocomplete's context/completion/matching rules (a closed `[[…]]` before the
-  caret suggests nothing, an empty `[[` offers every title).
+  caret suggests nothing, an empty `[[` offers every title), the trash (moving
+  keeps the folder and the bytes, the original path is remembered, restoring is
+  numbered when the old name is taken, a second delete gets its own slot, empty
+  trash removes everything), and titles (first line wins, markers and task boxes
+  are stripped, an empty note falls back to its file name).
 
 ### Locally — Xcode 14.2, iOS 16.2 simulator
 
@@ -43,6 +47,16 @@ so a note can be swiped (left: Delete/Rename, right: Pin); pinned notes sort abo
 a NOTES divider and are kept in `UserDefaults`. A swipe from the left edge opens a
 library drawer with the vault's folders and then its tags, and the editor scrolls
 to keep two empty lines under the caret.
+
+After using the app on a phone, six more things followed: the drawer no longer
+opens when the system's back-swipe out of a note is released (the edge strip only
+exists while the list is on top); a note is titled by its first line, in the list
+and in the editor header; a floating formatting bar (bold, italic, underline,
+lists, checklists, tables) sits above the keyboard and can be switched off in
+Settings; tables are drawn as a grid with content-width columns and a hidden
+`|---|` row; the home screen is grouped into Pinned/Today/Yesterday/… cards with
+a count and a compose button at the bottom; a full swipe deletes into `.trash`
+inside the vault, and Recently Deleted restores with a numbered name if needed.
 
 Two things had to be right for this: the project file must be in the classic
 format (Xcode 14 cannot read `objectVersion 77` / synchronized root groups), and
