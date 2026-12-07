@@ -90,7 +90,7 @@ enum LeveeMetrics {
     static let cornerField: CGFloat = 10
     static let cornerButton: CGFloat = 12
     static let fabSize: CGFloat = 56
-    static let bodyLineHeight: CGFloat = 1.65
+    static let bodyLineHeight: CGFloat = 1.5
 }
 
 extension Color {

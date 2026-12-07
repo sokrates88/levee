@@ -18,7 +18,9 @@ enum MarkdownRenderer {
     static func baseAttributes(palette: LeveePalette) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineHeightMultiple = LeveeMetrics.bodyLineHeight
-        paragraph.paragraphSpacing = 12
+        // The source already separates blocks with a blank line; adding
+        // spacing on top of it is what made the page look airy.
+        paragraph.paragraphSpacing = 0
         return [
             .font: UIFont.systemFont(ofSize: 16),
             .foregroundColor: color(palette.text),
