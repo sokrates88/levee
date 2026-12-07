@@ -151,9 +151,12 @@ enum MarkdownRenderer {
                                available: CGFloat) {
         var chosen: (size: CGFloat, widths: [CGFloat], raw: CGFloat)?
 
-        for size in [13.5, 12.5, 11.5, 10.5] as [CGFloat] {
-            let regular = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
-            let bold = UIFont.monospacedSystemFont(ofSize: size, weight: .semibold)
+        for size in [14, 13, 12, 11] as [CGFloat] {
+            // The page's own face, not a monospaced one: the columns are aligned
+            // with kerning anyway, so the table reads like a table and not like
+            // code.
+            let regular = UIFont.systemFont(ofSize: size, weight: .regular)
+            let bold = UIFont.systemFont(ofSize: size, weight: .semibold)
             var widths: [CGFloat] = []
             // Everything in a row that is not a cell: the pipes and the spaces
             // around them. They stay in the text and take room of their own.
@@ -190,12 +193,15 @@ enum MarkdownRenderer {
         }
 
         guard let table = chosen else { return }
-        let headerFont = UIFont.monospacedSystemFont(ofSize: table.size, weight: .semibold)
-        let bodyFont = UIFont.monospacedSystemFont(ofSize: table.size, weight: .regular)
+        let headerFont = UIFont.systemFont(ofSize: table.size, weight: .semibold)
+        let bodyFont = UIFont.systemFont(ofSize: table.size, weight: .regular)
         // No padding after the last column: it would push the closing pipe off
         // the line and wrap it onto a row of its own.
+        // Small on purpose: kerning padding is not painted with the header's
+        // background, so a wide gap would tear the band into stripes. The pipes
+        // and their spaces already keep the columns apart.
         let gaps = CGFloat(max(table.widths.count - 1, 1))
-        let gap = min(18, max(1, (available - table.raw - 6) / gaps))
+        let gap = min(6, max(1, (available - table.raw - 6) / gaps))
 
         for (rowIndex, row) in rows.enumerated() {
             guard row.range.length > 0, NSMaxRange(row.range) <= storage.length else { continue }
@@ -210,8 +216,10 @@ enum MarkdownRenderer {
             var pipe = 0
             while pipe < ns.length {
                 if ns.character(at: pipe) == 0x7C {
+                    // The pipes are syntax: hidden, like the other markers. The
+                    // columns keep their width because kerning does the work.
                     storage.addAttribute(.foregroundColor,
-                                         value: color(palette.tertiaryText),
+                                         value: UIColor.clear,
                                          range: NSRange(location: row.range.location + pipe, length: 1))
                 }
                 pipe += 1

@@ -106,6 +106,9 @@ struct NoteListView: View {
     @State private var isSidebarOpen = false
     @State private var selectedFolder: String?
     @State private var selectedTag: String?
+    /// False right after a note closes: the back-swipe that closed it must not
+    /// be read as the drawer's opener.
+    @State private var edgeArmed = true
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -249,10 +252,19 @@ struct NoteListView: View {
             }
         }
         .overlay(alignment: .leading) {
-            // Only there while the list is the top of the stack: the strip used
-            // to catch the system's back-swipe out of a note and open the
-            // drawer instead.
-            if path.isEmpty { edgeOpener }
+            // Only there while the list is the top of the stack, and only once
+            // the return from a note has settled — the back-swipe used to be
+            // caught here and open the drawer instead.
+            if path.isEmpty && edgeArmed {
+                edgeOpener
+            }
+        }
+        .onChange(of: path.isEmpty) { isEmpty in
+            guard isEmpty else { return }
+            edgeArmed = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                edgeArmed = true
+            }
         }
         .navigationDestination(for: String.self) { notePath in
             if let note = vault.notes.first(where: { $0.path == notePath }) {
@@ -428,6 +440,9 @@ struct NoteListView: View {
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+            // The app tints everything amber, which also coloured this button;
+            // deleting has to be unmistakably red.
+            .tint(.red)
             Button {
                 renameText = note.title
                 renaming = note
@@ -447,22 +462,37 @@ struct NoteListView: View {
         }
         .contextMenu {
             Button {
-                vault.togglePin(path: note.path)
-            } label: {
-                Label(pinned ? "Unpin" : "Pin",
-                      systemImage: pinned ? "pin.slash.fill" : "pin.fill")
-            }
-            Button {
                 renameText = note.title
                 renaming = note
             } label: {
                 Label("Rename", systemImage: "pencil")
             }
+            Button {
+                vault.togglePin(path: note.path)
+            } label: {
+                Label(pinned ? "Remove Favourite" : "Favourite",
+                      systemImage: pinned ? "heart.slash" : "heart")
+            }
+            Button {
+                if let copy = vault.duplicate(path: note.path) {
+                    path.append(copy)
+                }
+            } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
+            }
+            if let url = vault.fileURL(for: note.path) {
+                ShareLink(item: url) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            Divider()
             Button(role: .destructive) {
                 vault.deleteNote(path: note.path)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+            // The app's amber tint reached this row too.
+            .tint(.red)
         }
     }
 
@@ -518,6 +548,7 @@ struct NoteListView: View {
                     .onEnded { value in
                         guard !isSidebarOpen,
                               path.isEmpty,
+                              edgeArmed,
                               value.translation.width > 50,
                               abs(value.translation.width) > abs(value.translation.height) else { return }
                         openSidebar()
@@ -635,7 +666,25 @@ struct EditorScreen: View {
     @State private var autosave: Task<Void, Never>?
     @State private var isShowingInfo = false
     @State private var pendingCommand: EditorCommand?
+    @State private var tableEdit: TableEdit?
     @State private var isEditing = false
+
+    /// A table waiting in the editor sheet.
+    struct TableEdit: Identifiable {
+        let id = UUID()
+        let range: NSRange
+        let lines: [String]
+    }
+
+    /// Writes an edited table back into the text, in place.
+    private func replaceTable(_ edit: TableEdit, with rows: [[String]]) {
+        let ns = text as NSString
+        guard edit.range.location <= ns.length,
+              NSMaxRange(edit.range) <= ns.length else { return }
+        let replacement = TableMarkdown.lines(from: rows).joined(separator: "\n")
+        text = ns.replacingCharacters(in: edit.range, with: replacement)
+        scheduleAutosave()
+    }
 
     /// The first line is the title, so the header follows the text while it is
     /// being written instead of freezing on the file name.
@@ -666,9 +715,16 @@ struct EditorScreen: View {
                              },
                              noteTitles: vault.notes.map(\.title),
                              pendingCommand: $pendingCommand,
-                             isEditing: $isEditing)
+                             isEditing: $isEditing,
+                             onTableEdit: { range, lines in
+                                 tableEdit = TableEdit(range: range,
+                                                       lines: lines)
+                             })
                 .background(palette.background)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                // `overlay`, not `safeAreaInset`: the bar has to float above the
+                // page, not shorten it. With an inset the last line was clipped
+                // at the bar's edge.
+                .overlay(alignment: .bottom) {
                     if settings.showsFormattingBar && isEditing {
                         FormattingBar(palette: palette) { command in
                             pendingCommand = command
@@ -692,6 +748,23 @@ struct EditorScreen: View {
                 autosave?.cancel()
                 saveIfNeeded()
             }
+        }
+        .onAppear {
+            if CommandLine.arguments.contains("--show-table"), tableEdit == nil {
+                tableEdit = TableEdit(range: NSRange(location: 0, length: 0),
+                                      lines: ["| Montag | Dienstag | Mittwoch |",
+                                              "| --- | --- | --- |",
+                                              "| Mathe | Deutsch | |"])
+            }
+        }
+        .sheet(item: $tableEdit) { edit in
+            TableEditorSheet(palette: palette,
+                             rows: TableMarkdown.rows(from: edit.lines),
+                             onSave: { rows in
+                                 replaceTable(edit, with: rows)
+                                 tableEdit = nil
+                             },
+                             onCancel: { tableEdit = nil })
         }
         .sheet(isPresented: $isShowingInfo) {
             NoteInfoSheet(note: note,

@@ -16,6 +16,7 @@
 		A10000000000000000000A44 /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A34 /* MarkdownRenderer.swift */; };
 		A10000000000000000000A45 /* MarkdownTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A35 /* MarkdownTextView.swift */; };
 		A10000000000000000000B02 /* FormattingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000B01 /* FormattingBar.swift */; };
+		A10000000000000000000B12 /* TableEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000B11 /* TableEditor.swift */; };
 		A10000000000000000000A46 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A36 /* VaultStore.swift */; };
 		A10000000000000000000A47 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A37 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -29,6 +30,7 @@
 		A10000000000000000000A34 /* MarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/MarkdownRenderer.swift; sourceTree = "<group>"; };
 		A10000000000000000000A35 /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/MarkdownTextView.swift; sourceTree = "<group>"; };
 		A10000000000000000000B01 /* FormattingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/FormattingBar.swift; sourceTree = "<group>"; };
+		A10000000000000000000B11 /* TableEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/TableEditor.swift; sourceTree = "<group>"; };
 		A10000000000000000000A36 /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/VaultStore.swift; sourceTree = "<group>"; };
 		A10000000000000000000A37 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -72,6 +74,7 @@
 				A10000000000000000000A34 /* MarkdownRenderer.swift */,
 				A10000000000000000000A35 /* MarkdownTextView.swift */,
 				A10000000000000000000B01 /* FormattingBar.swift */,
+				A10000000000000000000B11 /* TableEditor.swift */,
 				A10000000000000000000A36 /* VaultStore.swift */,
 				A10000000000000000000A37 /* Assets.xcassets */,
 			);
@@ -162,6 +165,7 @@
 				A10000000000000000000A44 /* MarkdownRenderer.swift in Sources */,
 				A10000000000000000000A45 /* MarkdownTextView.swift in Sources */,
 				A10000000000000000000B02 /* FormattingBar.swift in Sources */,
+				A10000000000000000000B12 /* TableEditor.swift in Sources */,
 				A10000000000000000000A46 /* VaultStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

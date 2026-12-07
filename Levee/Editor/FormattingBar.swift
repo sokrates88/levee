@@ -11,6 +11,7 @@ enum EditorCommand: Equatable {
     case numberedList
     case checklist
     case table
+    case dismissKeyboard
 }
 
 /// The floating bar above the keyboard: the six edits worth a finger's reach.
@@ -21,20 +22,9 @@ struct FormattingBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            icon(.bold) {
-                Text("B")
-                    .font(.system(size: 17, weight: .bold))
-            }
-            icon(.italic) {
-                Text("I")
-                    .font(.system(size: 17, weight: .regular))
-                    .italic()
-            }
-            icon(.underline) {
-                Text("U")
-                    .font(.system(size: 17, weight: .regular))
-                    .underline()
-            }
+            symbol(.bold, "bold")
+            symbol(.italic, "italic")
+            symbol(.underline, "underline")
 
             divider
 
@@ -42,6 +32,10 @@ struct FormattingBar: View {
             symbol(.numberedList, "list.number")
             symbol(.checklist, "checklist")
             symbol(.table, "tablecells")
+
+            divider
+
+            symbol(.dismissKeyboard, "keyboard.chevron.compact.down")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)

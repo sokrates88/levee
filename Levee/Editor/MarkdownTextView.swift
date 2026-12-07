@@ -30,6 +30,8 @@ struct MarkdownTextView: UIViewRepresentable {
     var pendingCommand: Binding<EditorCommand?> = .constant(nil)
     /// Whether the keyboard is up, so the bar knows when to show.
     var isEditing: Binding<Bool> = .constant(false)
+    /// Called with the table under the caret, so a sheet can edit its cells.
+    var onTableEdit: ((NSRange, [String]) -> Void)?
 
     func makeUIView(context: Context) -> UITextView {
         let view = PasteAwareTextView(usingTextLayoutManager: true)
@@ -232,7 +234,13 @@ struct MarkdownTextView: UIViewRepresentable {
             case .checklist:
                 prefixLines(in: textView) { _ in "- [ ] " }
             case .table:
-                insertTable(in: textView)
+                if let block = tableBlock(at: textView.selectedRange.location, in: textView.text) {
+                    parent.onTableEdit?(block.range, block.lines)
+                } else {
+                    insertTable(in: textView)
+                }
+            case .dismissKeyboard:
+                textView.resignFirstResponder()
             }
             apply(to: textView, text: textView.text,
                   hideActiveLineMarkers: parent.hideActiveLineMarkers,
@@ -304,6 +312,31 @@ struct MarkdownTextView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: paragraph.location,
                                              length: (mapped as NSString).length)
             parent.text = textView.text
+        }
+
+        /// The table the caret sits in — the whole block, so the sheet can
+        /// rewrite every row at once.
+        func tableBlock(at caret: Int, in text: String) -> (range: NSRange, lines: [String])? {
+            func isTable(_ kind: BlockLine.Kind) -> Bool {
+                kind == .tableHeader || kind == .tableRow || kind == .tableDelimiter
+            }
+            let document = DocumentScanner.scan(text)
+            let ns = text as NSString
+            for (index, line) in document.lines.enumerated() {
+                guard isTable(line.kind),
+                      caret >= line.range.location,
+                      caret <= NSMaxRange(line.range) else { continue }
+                var first = index
+                while first > 0, isTable(document.lines[first - 1].kind) { first -= 1 }
+                var last = index
+                while last + 1 < document.lines.count, isTable(document.lines[last + 1].kind) { last += 1 }
+                let from = document.lines[first].range.location
+                let to = NSMaxRange(document.lines[last].range)
+                let block = ns.substring(with: NSRange(location: from, length: to - from))
+                return (NSRange(location: from, length: to - from),
+                        block.components(separatedBy: "\n"))
+            }
+            return nil
         }
 
         private func insertTable(in textView: UITextView) {

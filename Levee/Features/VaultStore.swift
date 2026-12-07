@@ -249,6 +249,40 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    /// A file URL for the system share sheet.
+    func fileURL(for path: String) -> URL? {
+        store?.url(for: path)
+    }
+
+    /// Copies a note next to itself as "Name 2.md".
+    @discardableResult
+    func duplicate(path: String) -> String? {
+        guard let store, let snapshot = snapshot(path: path) else {
+            errorMessage = "Open a vault first."
+            return nil
+        }
+        let folder = (path as NSString).deletingLastPathComponent
+        let name = (path as NSString).lastPathComponent
+        let ext = (name as NSString).pathExtension
+        let stem = (name as NSString).deletingPathExtension
+        var counter = 2
+        var candidate: String
+        repeat {
+            let newName = ext.isEmpty ? "\(stem) \(counter)" : "\(stem) \(counter).\(ext)"
+            candidate = folder.isEmpty ? newName : folder + "/" + newName
+            counter += 1
+        } while store.exists(path: candidate)
+
+        do {
+            try store.createNote(path: candidate, text: snapshot.text)
+            refresh()
+            return candidate
+        } catch {
+            errorMessage = "Could not duplicate the note: \(error)"
+            return nil
+        }
+    }
+
     /// Renames a note, keeping the folder it lives in. Slashes are not allowed
     /// in a title, so they become dashes rather than creating folders by
     /// accident.

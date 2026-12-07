@@ -55,6 +55,19 @@ Letzter Commit `90dc4a3` ist gepusht.
   Sidebar → „Recently Deleted" listet sie, Wiederherstellen legt sie zurück
   (bei belegtem Namen mit „ 2").
 
+**Neu in der dritten Runde** (wieder vom Gerät):
+
+- Formatierungsleiste schwebt jetzt wirklich über dem Text (kein abgeschnittener
+  Rand mehr) und hat rechts einen Knopf zum Ausblenden der Tastatur.
+- Langes Drücken auf eine Notiz: Umbenennen, Favorit, Duplizieren, Teilen,
+  Löschen (rot) — wie in Freeform.
+- Tabellen: Pipes sind versteckt, die Kopfzeile liegt auf einem Band, die
+  Spalten sind ausgerichtet; Tippen mit dem Cursor in der Tabelle und die
+  Tabellen-Taste in der Leiste öffnet einen Tabellen-Editor mit abgerundeter
+  Karte (Zellen, Zeilen und Spalten bearbeiten).
+- Der Löschknopf beim Wischen ist rot statt amber.
+- Die Sidebar lässt sich erst 0,8 s nach dem Rücksprung aus einer Notiz öffnen.
+
 Die IPA aus der CI liegt frisch in `build/ipa/Levee-unsigned.ipa`
 (`MinimumOSVersion 16.0`, arm64, Bundle `app.levee.editor`) — für SideStore
 geeignet, aber **vor dem Icon-Commit gebaut**: nach dem neuesten CI-Lauf neu laden.
