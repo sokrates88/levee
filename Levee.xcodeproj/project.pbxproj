@@ -16,6 +16,7 @@
 		A10000000000000000000A44 /* MarkdownRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A34 /* MarkdownRenderer.swift */; };
 		A10000000000000000000A45 /* MarkdownTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A35 /* MarkdownTextView.swift */; };
 		A10000000000000000000A46 /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A36 /* VaultStore.swift */; };
+		A10000000000000000000A47 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000A37 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -27,6 +28,7 @@
 		A10000000000000000000A34 /* MarkdownRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/MarkdownRenderer.swift; sourceTree = "<group>"; };
 		A10000000000000000000A35 /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editor/MarkdownTextView.swift; sourceTree = "<group>"; };
 		A10000000000000000000A36 /* VaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Features/VaultStore.swift; sourceTree = "<group>"; };
+		A10000000000000000000A37 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +70,7 @@
 				A10000000000000000000A34 /* MarkdownRenderer.swift */,
 				A10000000000000000000A35 /* MarkdownTextView.swift */,
 				A10000000000000000000A36 /* VaultStore.swift */,
+				A10000000000000000000A37 /* Assets.xcassets */,
 			);
 			path = Levee;
 			sourceTree = "<group>";
@@ -138,6 +141,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000A47 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -210,6 +214,7 @@
 		A10000000000000000000A14 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -237,6 +242,7 @@
 		A10000000000000000000A15 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;

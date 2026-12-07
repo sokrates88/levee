@@ -264,6 +264,9 @@ struct EditorScreen: View {
     @State private var didLoad = false
     @State private var pendingInsert: String?
     @State private var photoItem: PhotosPickerItem?
+    /// Debounced write-behind: typing is saved after a short pause, so a crash
+    /// no longer costs everything since the note was opened.
+    @State private var autosave: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -292,9 +295,16 @@ struct EditorScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .task { load() }
-        .onDisappear { saveIfNeeded() }
+        .onDisappear {
+            autosave?.cancel()
+            saveIfNeeded()
+        }
+        .onChange(of: text) { _ in scheduleAutosave() }
         .onChange(of: scenePhase) { phase in
-            if phase != .active { saveIfNeeded() }
+            if phase != .active {
+                autosave?.cancel()
+                saveIfNeeded()
+            }
         }
         .onChange(of: photoItem) { item in
             guard let item else { return }
@@ -336,6 +346,18 @@ struct EditorScreen: View {
             text = snapshot.text
             originalText = snapshot.text
             loadedModified = snapshot.modified
+        }
+    }
+
+    /// Waits for a pause in typing before writing. Every keystroke restarts the
+    /// wait, so a burst of typing still produces a single save.
+    private func scheduleAutosave() {
+        guard !vault.isDemo else { return }
+        autosave?.cancel()
+        autosave = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            saveIfNeeded()
         }
     }
 
