@@ -115,22 +115,46 @@ public enum VaultTree {
         }
     }
 
-    /// The title a note shows in the list: the first ATX heading of the body,
-    /// otherwise the file name without extension. The frontmatter block is
-    /// skipped, so `title: x` never becomes the title.
+    /// The title a note shows: the first line of the body with its Markdown
+    /// stripped — a heading, a sentence, a list item, whatever the first line
+    /// is. Only a note with nothing but blank lines falls back to its file
+    /// name. The frontmatter block is skipped, so `title: x` never wins.
     public static func title(of text: String, path: String) -> String {
         let body = Frontmatter.split(text).body
         for line in body.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            if trimmed.hasPrefix("#") {
-                var title = trimmed.drop { $0 == "#" }
-                while title.first == " " || title.first == "\t" { title = title.dropFirst() }
-                if !title.isEmpty { return String(title) }
-            }
-            break
+            let title = plain(line)
+            if title.isEmpty { continue }
+            return String(title.prefix(120))
         }
         let name = (path as NSString).lastPathComponent
         return name.lowercased().hasSuffix(".md") ? String(name.dropLast(3)) : name
+    }
+
+    /// One line of Markdown as the words a reader would see.
+    static func plain(_ line: String) -> String {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return "" }
+        // Fences and rules are syntax, not a title.
+        if text.hasPrefix("```") || text == "---" || text == "***" { return "" }
+
+        // Block markers: headings, quotes, bullets, numbers, checkboxes.
+        while let first = text.first, first == "#" || first == ">" { text.removeFirst() }
+        if text.hasPrefix("- [ ] ") || text.hasPrefix("- [x] ") {
+            text.removeFirst(6)
+        } else if text.hasPrefix("- ") || text.hasPrefix("* ") || text.hasPrefix("+ ") {
+            text.removeFirst(2)
+        } else if let dot = text.firstIndex(of: "."),
+                  !text[text.startIndex..<dot].isEmpty,
+                  text[text.startIndex..<dot].allSatisfy({ $0.isNumber }),
+                  text[text.index(after: dot)] == " " {
+            text = String(text[text.index(dot, offsetBy: 2)...])
+        }
+
+        // Inline markers.
+        for token in ["**", "__", "~~", "==", "`", "[[", "]]", "*", "_"] {
+            text = text.replacingOccurrences(of: token, with: "")
+        }
+        text = text.replacingOccurrences(of: "  ", with: " ")
+        return text.trimmingCharacters(in: .whitespaces)
     }
 }

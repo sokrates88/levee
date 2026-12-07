@@ -102,7 +102,7 @@ struct NoteListView: View {
     @State private var query = ""
     @State private var renaming: NoteSummary?
     @State private var renameText = ""
-    @State private var deleting: NoteSummary?
+    @State private var isShowingTrash = false
     @State private var isSidebarOpen = false
     @State private var selectedFolder: String?
     @State private var selectedTag: String?
@@ -139,15 +139,68 @@ struct NoteListView: View {
         Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
     }
 
-    private var deleteIsPresented: Binding<Bool> {
-        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    /// The big heading: what the list is currently showing.
+    private var libraryTitle: String {
+        if let tag = selectedTag { return "#\(tag)" }
+        if let folder = selectedFolder { return folder }
+        return vault.vaultName ?? "All Notes"
     }
 
-    private var headerTitle: String {
-        if let tag = selectedTag { return "#\(tag) (\(filteredNotes.count))" }
-        if let folder = selectedFolder { return "\(folder) (\(filteredNotes.count))" }
-        let name = vault.vaultName ?? "All Notes"
-        return "\(name) (\(vault.notes.count))"
+    /// Notes grouped the way the phone groups them: today, yesterday, the last
+    /// week, the last month, then by month.
+    private struct NoteSection: Identifiable {
+        let id: String
+        let title: String
+        let notes: [NoteSummary]
+    }
+
+    private var sections: [NoteSection] {
+        var result: [NoteSection] = []
+        if !pinnedNotes.isEmpty {
+            result.append(NoteSection(id: "pinned", title: "Pinned", notes: pinnedNotes))
+        }
+        var buckets: [String: [NoteSummary]] = [:]
+        var order: [String] = []
+        for note in unpinnedNotes {
+            let key = Self.groupTitle(for: note.modified)
+            if buckets[key] == nil { order.append(key) }
+            buckets[key, default: []].append(note)
+        }
+        for key in order {
+            result.append(NoteSection(id: key, title: key, notes: buckets[key] ?? []))
+        }
+        return result
+    }
+
+    private static func groupTitle(for date: Date?) -> String {
+        guard let date else { return "No Date" }
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        let days = calendar.dateComponents([.day],
+                                           from: calendar.startOfDay(for: date),
+                                           to: calendar.startOfDay(for: Date())).day ?? 0
+        if days < 7 { return "Previous 7 Days" }
+        if days < 30 { return "Previous 30 Days" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMMM yyyy"
+        return formatter.string(from: date)
+    }
+
+    /// What the row shows on its second line: the time for today, the date
+    /// otherwise.
+    private static func stamp(for date: Date?) -> String {
+        guard let date else { return "" }
+        let formatter = DateFormatter()
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            formatter.dateFormat = "h:mm a"
+        } else if calendar.isDateInYesterday(date) {
+            formatter.dateFormat = "'Yesterday'"
+        } else {
+            formatter.dateFormat = "M/d/yy"
+        }
+        return formatter.string(from: date)
     }
 
     // MARK: - Body
@@ -155,10 +208,21 @@ struct NoteListView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             VStack(spacing: 0) {
-                LeveeHeader(title: headerTitle, palette: palette) {
-                    CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
-                    CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Spacer()
+                        CircleIconButton(systemName: "folder", palette: palette) { isPickingFolder = true }
+                        CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
+                    }
+                    Text(libraryTitle)
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.bottom, 2)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
 
                 searchField
 
@@ -184,7 +248,12 @@ struct NoteListView: View {
                 sidebar
             }
         }
-        .overlay(alignment: .leading) { edgeOpener }
+        .overlay(alignment: .leading) {
+            // Only there while the list is the top of the stack: the strip used
+            // to catch the system's back-swipe out of a note and open the
+            // drawer instead.
+            if path.isEmpty { edgeOpener }
+        }
         .navigationDestination(for: String.self) { notePath in
             if let note = vault.notes.first(where: { $0.path == notePath }) {
                 EditorScreen(note: note, palette: palette) { target in
@@ -219,18 +288,8 @@ struct NoteListView: View {
             }
             Button("Cancel", role: .cancel) { renaming = nil }
         }
-        .confirmationDialog("Delete note?",
-                            isPresented: deleteIsPresented,
-                            titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                if let note = deleting {
-                    vault.deleteNote(path: note.path)
-                }
-                deleting = nil
-            }
-            Button("Cancel", role: .cancel) { deleting = nil }
-        } message: {
-            Text(deleting?.title ?? "")
+        .sheet(isPresented: $isShowingTrash) {
+            TrashView(palette: palette)
         }
         .task {
             #if DEBUG
@@ -284,31 +343,28 @@ struct NoteListView: View {
         .padding(.bottom, 10)
     }
 
-    /// A plain list, because only `List` brings the system's swipe actions —
-    /// the same rubber-banding and colour reveal a note row has in Apple Notes.
+    /// Grouped cards, the way Notes groups them: a bold heading per date range,
+    /// the notes of that range in one rounded card, and the swipe actions that
+    /// only a `List` provides.
     private var noteList: some View {
         List {
-            ForEach(pinnedNotes) { note in
-                row(note)
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.notes) { note in
+                        row(note)
+                    }
+                } header: {
+                    Text(section.title)
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(palette.text)
+                        .textCase(nil)
+                        .padding(.leading, 4)
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
+                }
             }
 
-            if !pinnedNotes.isEmpty && !unpinnedNotes.isEmpty {
-                Text("NOTES")
-                    .font(LeveeFont.meta())
-                    .foregroundStyle(palette.tertiaryText)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-                    .padding(.bottom, 4)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(palette.background)
-                    .listRowSeparator(.hidden)
-            }
-
-            ForEach(unpinnedNotes) { note in
-                row(note)
-            }
-
-            if filteredNotes.isEmpty {
+            if filteredNotes.isEmpty && !vault.notes.isEmpty {
                 emptyResultRow
             }
 
@@ -316,11 +372,39 @@ struct NoteListView: View {
                 emptyStateRow
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(palette.background)
+        .listRowSeparatorTint(palette.hairline)
         .refreshable { vault.refresh() }
-        .overlay(alignment: .bottomTrailing) { newNoteButton }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+    }
+
+    /// The count on the left, the compose button on the right — Notes' bottom
+    /// bar, in this app's colours.
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Text("\(filteredNotes.count) Note\(filteredNotes.count == 1 ? "" : "s")")
+                .font(.system(size: 13))
+                .foregroundStyle(palette.secondaryText)
+            Spacer()
+            Button {
+                if let created = vault.createNote() { path.append(created) }
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(palette.accentText)
+                    .frame(width: 40, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 6)
+        .background(palette.background)
+        .overlay(alignment: .top) {
+            Rectangle().fill(palette.hairline).frame(height: 0.5)
+        }
     }
 
     private func row(_ note: NoteSummary) -> some View {
@@ -330,22 +414,17 @@ struct NoteListView: View {
         } label: {
             NoteRow(note: note,
                     palette: palette,
-                    timestamp: note.modified.map { Self.dateFormatter.string(from: $0) } ?? "",
+                    timestamp: Self.stamp(for: note.modified),
+                    folderName: note.folder.isEmpty ? (vault.vaultName ?? "Notes") : note.folder,
                     isPinned: pinned)
-                .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(palette.hairline)
-                        .frame(height: 0.5)
-                        .padding(.leading, 16)
-                }
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(palette.background)
-        .listRowSeparator(.hidden)
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .listRowBackground(palette.field)
+        // Delete is the first action, so a full swipe deletes without a
+        // question — the note goes to the trash and can come back from there.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
-                deleting = note
+                vault.deleteNote(path: note.path)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
@@ -380,7 +459,7 @@ struct NoteListView: View {
                 Label("Rename", systemImage: "pencil")
             }
             Button(role: .destructive) {
-                deleting = note
+                vault.deleteNote(path: note.path)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
@@ -427,22 +506,6 @@ struct NoteListView: View {
         .listRowSeparator(.hidden)
     }
 
-    private var newNoteButton: some View {
-        Button {
-            if let created = vault.createNote() { path.append(created) }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: LeveeMetrics.fabSize, height: LeveeMetrics.fabSize)
-                .background(Circle().fill(palette.accent))
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 20)
-        .padding(.bottom, 24)
-    }
-
     /// The system has no inert swipe-from-the-edge, so a narrow strip at the
     /// left border listens for the gesture. It is kept to 14 pt so a row's own
     /// swipe still starts on the row.
@@ -454,6 +517,7 @@ struct NoteListView: View {
                 DragGesture(minimumDistance: 10)
                     .onEnded { value in
                         guard !isSidebarOpen,
+                              path.isEmpty,
                               value.translation.width > 50,
                               abs(value.translation.width) > abs(value.translation.height) else { return }
                         openSidebar()
@@ -471,6 +535,7 @@ struct NoteListView: View {
                      selectedTag: $selectedTag,
                      onPickFolder: { isPickingFolder = true },
                      onSettings: { isShowingSettings = true },
+                     onTrash: { isShowingTrash = true },
                      onClose: { closeSidebar() })
             .frame(width: 306)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -501,43 +566,49 @@ struct NoteRow: View {
     let note: NoteSummary
     let palette: LeveePalette
     let timestamp: String
+    var folderName: String = "Notes"
     var isPinned: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 if isPinned {
                     Image(systemName: "pin.fill")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(palette.accentText)
                 }
                 Text(note.title)
-                    .font(LeveeFont.listTitle())
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
-                if note.isCloudPlaceholder {
-                    Image(systemName: "icloud.and.arrow.down")
-                        .font(.system(size: 11))
-                        .foregroundStyle(palette.tertiaryText)
-                }
+                Spacer(minLength: 0)
             }
+
             if !note.snippet.isEmpty {
-                Text(note.snippet)
-                    .font(LeveeFont.snippet())
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(2)
+                HStack(spacing: 5) {
+                    if !timestamp.isEmpty {
+                        Text(timestamp)
+                            .foregroundStyle(palette.text.opacity(0.6))
+                    }
+                    Text(note.snippet)
+                }
+                .font(.system(size: 15))
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(1)
             }
-            if !timestamp.isEmpty {
-                Text(timestamp)
-                    .font(LeveeFont.meta())
-                    .foregroundStyle(palette.tertiaryText)
-                    .padding(.top, 2)
+
+            HStack(spacing: 5) {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                Text(folderName)
             }
+            .font(.system(size: 13))
+            .foregroundStyle(palette.tertiaryText)
+            .lineLimit(1)
+            .truncationMode(.middle)
         }
+        .padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
     }
 }
 
@@ -563,10 +634,18 @@ struct EditorScreen: View {
     /// no longer costs everything since the note was opened.
     @State private var autosave: Task<Void, Never>?
     @State private var isShowingInfo = false
+    @State private var pendingCommand: EditorCommand?
+    @State private var isEditing = false
+
+    /// The first line is the title, so the header follows the text while it is
+    /// being written instead of freezing on the file name.
+    private var liveTitle: String {
+        VaultTree.title(of: text, path: note.path)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            LeveeHeader(title: note.title, palette: palette, onBack: { saveIfNeeded(); dismiss() }) {
+            LeveeHeader(title: liveTitle, palette: palette, onBack: { saveIfNeeded(); dismiss() }) {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Image(systemName: "photo")
                         .font(.system(size: 15, weight: .medium))
@@ -585,8 +664,19 @@ struct EditorScreen: View {
                              imageProvider: { source in
                                  vault.image(for: source, notePath: note.path)
                              },
-                             noteTitles: vault.notes.map(\.title))
+                             noteTitles: vault.notes.map(\.title),
+                             pendingCommand: $pendingCommand,
+                             isEditing: $isEditing)
                 .background(palette.background)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if settings.showsFormattingBar && isEditing {
+                        FormattingBar(palette: palette) { command in
+                            pendingCommand = command
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(response: 0.28, dampingFraction: 0.9), value: isEditing)
         }
         .background(palette.background)
         .toolbar(.hidden, for: .navigationBar)
@@ -698,6 +788,12 @@ struct SettingsSheet: View {
                     Text("Keeps `#`, `**` and `[[` out of sight while you write. Turn this off to reveal them around the caret.")
                 }
 
+                Section {
+                    Toggle("Formatting bar", isOn: $settings.showsFormattingBar)
+                } footer: {
+                    Text("The floating bar above the keyboard: bold, italic, underline, lists, checklists and tables.")
+                }
+
                 Section("Vault") {
                     LabeledContent("Folder", value: vault.vaultName ?? "None open")
                     Button("Choose another folder") {
@@ -787,6 +883,7 @@ struct SidebarPanel: View {
     @Binding var selectedTag: String?
     let onPickFolder: () -> Void
     let onSettings: () -> Void
+    let onTrash: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -849,6 +946,19 @@ struct SidebarPanel: View {
                 .padding(.horizontal, 16)
 
             Button {
+                onTrash()
+                onClose()
+            } label: {
+                Label("Recently Deleted", systemImage: "trash")
+                    .font(LeveeFont.body())
+                    .foregroundStyle(palette.text)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+
+            Button {
                 onSettings()
                 onClose()
             } label: {
@@ -906,6 +1016,117 @@ struct SidebarPanel: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
+    }
+}
+
+// MARK: - Trash
+
+/// Notes that were deleted and can still come back. The files sit in the
+/// vault's `.trash/` folder, so what this screen shows is simply what is on
+/// disk — nothing is remembered in a second place.
+struct TrashView: View {
+    @EnvironmentObject private var vault: VaultStore
+    @EnvironmentObject private var settings: EditorSettings
+    let palette: LeveePalette
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isConfirmingEmpty = false
+
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "M/d/yy h:mm a"
+        return formatter
+    }()
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if vault.trashed.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 34, weight: .light))
+                            .foregroundStyle(palette.tertiaryText)
+                        Text(vault.isDemo ? "Open a vault to use the trash" : "Nothing deleted")
+                            .font(LeveeFont.listTitle())
+                            .foregroundStyle(palette.text)
+                        Text("A note you delete is kept here until you restore it or empty the trash.")
+                            .font(LeveeFont.snippet())
+                            .foregroundStyle(palette.secondaryText)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        ForEach(vault.trashed) { item in
+                            row(item)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(palette.background)
+            .navigationTitle("Recently Deleted")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                if !vault.trashed.isEmpty {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Empty") { isConfirmingEmpty = true }
+                            .foregroundStyle(palette.accentText)
+                    }
+                }
+            }
+            .confirmationDialog("Delete everything in the trash?",
+                                isPresented: $isConfirmingEmpty,
+                                titleVisibility: .visible) {
+                Button("Delete all", role: .destructive) { vault.emptyTrash() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This cannot be undone.")
+            }
+        }
+        .tint(palette.accent)
+        .task { vault.refreshTrash() }
+    }
+
+    private func row(_ item: TrashItem) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(LeveeFont.listTitle())
+                    .foregroundStyle(palette.text)
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    if let date = item.deletedAt {
+                        Text(Self.formatter.string(from: date))
+                    }
+                    Text(item.originalPath)
+                }
+                .font(LeveeFont.meta())
+                .foregroundStyle(palette.tertiaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            Button("Restore") { vault.restore(item) }
+                .font(LeveeFont.snippet())
+                .foregroundStyle(palette.accentText)
+                .buttonStyle(.plain)
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(palette.background)
+        .swipeActions(edge: .trailing) {
+            Button {
+                vault.restore(item)
+            } label: {
+                Label("Restore", systemImage: "arrow.uturn.backward")
+            }
+            .tint(palette.accent)
+        }
     }
 }
 

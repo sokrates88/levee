@@ -279,16 +279,52 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    /// Deletes into the vault's trash, so a swipe can be undone.
     func deleteNote(path: String) {
         guard let store else {
             errorMessage = "Open a vault first."
             return
         }
         do {
-            try store.delete(path: path)
+            try store.moveToTrash(path: path)
+            pinnedPaths.remove(path)
             refresh()
+            refreshTrash()
         } catch {
             errorMessage = "Delete failed: \(error)"
+        }
+    }
+
+    // MARK: - Trash
+
+    @Published private(set) var trashed: [TrashItem] = []
+
+    func refreshTrash() {
+        guard let store else {
+            trashed = []
+            return
+        }
+        trashed = (try? store.trashedItems()) ?? []
+    }
+
+    func restore(_ item: TrashItem) {
+        guard let store else { return }
+        do {
+            try store.restore(item)
+            refresh()
+            refreshTrash()
+        } catch {
+            errorMessage = "Restore failed: \(error)"
+        }
+    }
+
+    func emptyTrash() {
+        guard let store else { return }
+        do {
+            try store.emptyTrash()
+            refreshTrash()
+        } catch {
+            errorMessage = "Emptying the trash failed: \(error)"
         }
     }
 

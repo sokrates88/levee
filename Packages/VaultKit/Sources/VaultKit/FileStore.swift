@@ -172,6 +172,107 @@ public final class FileStore {
         try FileManager.default.removeItem(at: url)
     }
 
+    // MARK: - Trash
+
+    /// Where deleted notes wait. Inside the vault on purpose: the delete then
+    /// syncs like any other change, so a note removed on the phone is also
+    /// gone from iCloud — and restoring writes the file back where it was.
+    public static let trashFolder = ".trash"
+
+    /// Moves a note into `.trash/`, keeping its folders. Returns the new path.
+    @discardableResult
+    public func moveToTrash(path: String, date: Date = Date()) throws -> String {
+        let source = try resolve(path)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            throw FileStoreError.unreadable(path)
+        }
+        let trashedPath = try freeTrashPath(for: path)
+        let target = try resolve(trashedPath)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: source, to: target)
+        return trashedPath
+    }
+
+    /// Everything waiting in the trash, newest first.
+    public func trashedItems() throws -> [TrashItem] {
+        let root = try resolve(Self.trashFolder)
+        guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey]
+        var items: [TrashItem] = []
+        let enumerator = FileManager.default.enumerator(at: root,
+                                                       includingPropertiesForKeys: Array(keys),
+                                                       options: [.skipsHiddenFiles])
+        // `/var` and `/private/var` are the same folder, and the enumerator
+        // returns the resolved one, so both sides are resolved before the
+        // prefix is cut off.
+        let rootPath = root.resolvingSymlinksInPath().path
+        while let url = enumerator?.nextObject() as? URL {
+            guard url.pathExtension.lowercased() == "md" else { continue }
+            let fullPath = url.resolvingSymlinksInPath().path
+            guard fullPath.hasPrefix(rootPath) else { continue }
+            let relative = String(fullPath.dropFirst(rootPath.count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let values = try? url.resourceValues(forKeys: keys)
+            items.append(TrashItem(path: Self.trashFolder + "/" + relative,
+                                   originalPath: relative,
+                                   deletedAt: values?.contentModificationDate ?? values?.creationDate))
+        }
+        return items.sorted { ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast) }
+    }
+
+    /// Puts a trashed note back where it was, numbering the name if that place
+    /// is taken in the meantime. Returns the path it now has.
+    @discardableResult
+    public func restore(_ item: TrashItem) throws -> String {
+        let source = try resolve(item.path)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            throw FileStoreError.unreadable(item.path)
+        }
+        let targetPath = try freeRestorePath(for: item.originalPath)
+        let target = try resolve(targetPath)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: source, to: target)
+        return targetPath
+    }
+
+    /// Removes everything in the trash for good.
+    public func emptyTrash() throws {
+        let root = try resolve(Self.trashFolder)
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        try FileManager.default.removeItem(at: root)
+    }
+
+    private func freeTrashPath(for path: String) throws -> String {
+        var candidate = Self.trashFolder + "/" + path
+        var counter = 2
+        while FileManager.default.fileExists(atPath: try resolve(candidate).path) {
+            candidate = Self.trashFolder + "/" + numbered(path, counter: counter)
+            counter += 1
+        }
+        return candidate
+    }
+
+    private func freeRestorePath(for path: String) throws -> String {
+        var candidate = path
+        var counter = 2
+        while FileManager.default.fileExists(atPath: try resolve(candidate).path) {
+            candidate = numbered(path, counter: counter)
+            counter += 1
+        }
+        return candidate
+    }
+
+    private func numbered(_ path: String, counter: Int) -> String {
+        let folder = (path as NSString).deletingLastPathComponent
+        let name = (path as NSString).lastPathComponent
+        let ext = (name as NSString).pathExtension
+        let stem = (name as NSString).deletingPathExtension
+        let newName = ext.isEmpty ? "\(stem) \(counter)" : "\(stem) \(counter).\(ext)"
+        return folder.isEmpty ? newName : folder + "/" + newName
+    }
+
     public func ensureFolder(path: String) throws {
         let url = try resolve(path)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

@@ -40,18 +40,11 @@ enum MarkdownRenderer {
 
         storage.setAttributes(baseAttributes(palette: palette), range: range)
 
-        // Tables: monospace keeps the pipes roughly aligned, the header row a
-        // touch heavier. A `|---|---|` line is pure syntax, so it is collapsed
-        // like any other marker instead of being read as content.
-        for line in document.lines {
-            guard line.kind == .tableHeader || line.kind == .tableRow || line.kind == .tableDelimiter else { continue }
-            let lineRange = NSRange(location: line.range.location, length: line.range.length)
-            guard lineRange.length > 0, NSMaxRange(lineRange) <= storage.length else { continue }
-            let weight: UIFont.Weight = line.kind == .tableHeader ? .semibold : .regular
-            storage.addAttribute(.font,
-                                 value: UIFont.monospacedSystemFont(ofSize: 13.5, weight: weight),
-                                 range: lineRange)
-        }
+        // Tables last-but-one: cells are stretched to their column until the
+        // pipes line up, so the table reads as a grid while every cell is still
+        // ordinary, editable text.
+        renderTables(document: document, storage: storage, palette: palette,
+                     available: max(maxImageWidth, 160))
 
         // Block styling first: a heading sets the paragraph's font, its
         // content span then overrides size only.
@@ -93,14 +86,20 @@ enum MarkdownRenderer {
             }
         }
 
-        if hideActiveLineMarkers {
-            for line in document.lines where line.kind == .tableDelimiter {
-                let content = line.contentRange.length > 0 ? line.contentRange : line.range
-                guard content.length > 0, NSMaxRange(content) <= storage.length else { continue }
-                storage.addAttribute(.foregroundColor, value: UIColor.clear, range: content)
-                storage.addAttribute(.font, value: UIFont.systemFont(ofSize: 0.1), range: content)
-                storage.addAttribute(.kern, value: -CGFloat(content.length) * 0.1, range: content)
-            }
+        // The `|---|` row is pure syntax. It disappears unless the caret is in
+        // it with markers revealed, which is the moment it can be edited.
+        for line in document.lines where line.kind == .tableDelimiter {
+            // The whole line, pipes included — hiding only its content left a
+            // lonely `|` behind on its own row.
+            let content = line.range
+            guard content.length > 0, NSMaxRange(content) <= storage.length else { continue }
+            let editing = !hideActiveLineMarkers
+                && caret >= line.range.location
+                && caret <= NSMaxRange(line.range)
+            if editing { continue }
+            storage.addAttribute(.foregroundColor, value: UIColor.clear, range: content)
+            storage.addAttribute(.font, value: UIFont.systemFont(ofSize: 0.1), range: content)
+            storage.addAttribute(.kern, value: -CGFloat(content.length) * 0.1, range: content)
         }
 
         let hidden = MarkerVisibility.hiddenRanges(in: document,
@@ -114,6 +113,120 @@ enum MarkdownRenderer {
                 if let value = value as? CGFloat { kern = value }
             }
             storage.addAttribute(.kern, value: kern - CGFloat(marker.length) * 0.1, range: marker)
+        }
+    }
+
+    /// Draws every table as a grid by stretching its cells, never by changing
+    /// the text: the widest cell of a column sets that column's width and the
+    /// shorter cells are padded with kerning until the pipes line up. A cell is
+    /// therefore still editable in place — the next layout pass realigns it.
+    /// If even the raw row is wider than the page, the table shrinks its font
+    /// instead of wrapping into nonsense.
+    private static func renderTables(document: ScannedDocument,
+                                     storage: NSTextStorage,
+                                     palette: LeveePalette,
+                                     available: CGFloat) {
+        let lines = document.lines
+        var index = 0
+        while index < lines.count {
+            guard lines[index].kind == .tableHeader else {
+                index += 1
+                continue
+            }
+            var rows: [BlockLine] = [lines[index]]
+            var cursor = index + 1
+            while cursor < lines.count,
+                  lines[cursor].kind == .tableRow || lines[cursor].kind == .tableDelimiter {
+                if lines[cursor].kind == .tableRow { rows.append(lines[cursor]) }
+                cursor += 1
+            }
+            layout(rows: rows, storage: storage, palette: palette, available: available)
+            index = cursor
+        }
+    }
+
+    private static func layout(rows: [BlockLine],
+                               storage: NSTextStorage,
+                               palette: LeveePalette,
+                               available: CGFloat) {
+        var chosen: (size: CGFloat, widths: [CGFloat], raw: CGFloat)?
+
+        for size in [13.5, 12.5, 11.5, 10.5] as [CGFloat] {
+            let regular = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            let bold = UIFont.monospacedSystemFont(ofSize: size, weight: .semibold)
+            var widths: [CGFloat] = []
+            // Everything in a row that is not a cell: the pipes and the spaces
+            // around them. They stay in the text and take room of their own.
+            var other: CGFloat = 0
+
+            for (rowIndex, row) in rows.enumerated() {
+                guard NSMaxRange(row.range) <= storage.length else { continue }
+                let font = rowIndex == 0 ? bold : regular
+                let text = (storage.string as NSString).substring(with: row.range)
+                let lineWidth = (text as NSString).size(withAttributes: [.font: font]).width
+                var cellSum: CGFloat = 0
+                for (column, cell) in TableCells.parse(line: text).enumerated() {
+                    let width = (text as NSString).substring(with: cell)
+                        .size(withAttributes: [.font: font]).width
+                    cellSum += width
+                    if widths.count <= column {
+                        widths.append(width)
+                    } else {
+                        widths[column] = max(widths[column], width)
+                    }
+                }
+                other = max(other, max(0, lineWidth - cellSum))
+            }
+
+            guard !widths.isEmpty else { return }
+            // The width the table has once every cell is stretched to its column.
+            let stretched = widths.reduce(0, +) + other
+            chosen = (size, widths, stretched)
+            // Room for the column padding at this size? Then this is the one.
+            // A small margin on top: rounding must never push the closing pipe
+            // onto a line of its own.
+            let gaps = CGFloat(max(widths.count - 1, 1))
+            if stretched + gaps * 4 + 6 <= available { break }
+        }
+
+        guard let table = chosen else { return }
+        let headerFont = UIFont.monospacedSystemFont(ofSize: table.size, weight: .semibold)
+        let bodyFont = UIFont.monospacedSystemFont(ofSize: table.size, weight: .regular)
+        // No padding after the last column: it would push the closing pipe off
+        // the line and wrap it onto a row of its own.
+        let gaps = CGFloat(max(table.widths.count - 1, 1))
+        let gap = min(18, max(1, (available - table.raw - 6) / gaps))
+
+        for (rowIndex, row) in rows.enumerated() {
+            guard row.range.length > 0, NSMaxRange(row.range) <= storage.length else { continue }
+            let font = rowIndex == 0 ? headerFont : bodyFont
+            storage.addAttribute(.font, value: font, range: row.range)
+            if rowIndex == 0 {
+                storage.addAttribute(.backgroundColor, value: color(palette.field), range: row.range)
+            }
+
+            let text = (storage.string as NSString).substring(with: row.range)
+            let ns = text as NSString
+            var pipe = 0
+            while pipe < ns.length {
+                if ns.character(at: pipe) == 0x7C {
+                    storage.addAttribute(.foregroundColor,
+                                         value: color(palette.tertiaryText),
+                                         range: NSRange(location: row.range.location + pipe, length: 1))
+                }
+                pipe += 1
+            }
+
+            for (column, cell) in TableCells.parse(line: text).enumerated() {
+                guard cell.length > 0, column < table.widths.count else { continue }
+                let width = ns.substring(with: cell).size(withAttributes: [.font: font]).width
+                let padding = column == table.widths.count - 1 ? 0 : gap
+                let kern = max(0, table.widths[column] - width + padding)
+                storage.addAttribute(.kern,
+                                     value: kern,
+                                     range: NSRange(location: row.range.location + NSMaxRange(cell) - 1,
+                                                    length: 1))
+            }
         }
     }
 

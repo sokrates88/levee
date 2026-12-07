@@ -318,7 +318,61 @@ do {
     checkEqual(VaultTree.title(of: "---\ntitle: x\n---\n# Real Title\n", path: "a.md"),
                "Real Title", "title from heading")
     checkEqual(VaultTree.title(of: "just text", path: "folder/My Note.md"),
-               "My Note", "title falls back to the file name")
+               "just text", "the first line is the title")
+    checkEqual(VaultTree.title(of: "\n \n", path: "folder/My Note.md"),
+               "My Note", "an empty note falls back to the file name")
+    checkEqual(VaultTree.title(of: "- [ ] buy milk\nmore", path: "x.md"),
+               "buy milk", "a task line loses its box")
+    checkEqual(VaultTree.title(of: "## **Bold** title", path: "x.md"),
+               "Bold title", "markers and emphasis are stripped")
+}
+
+// MARK: - Trash
+
+do {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("levee-trash-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = FileStore(vault: VaultHandle(url: root))
+
+    try store.createNote(path: "notes/Gone.md", text: "# Gone\n")
+    let trashed = try store.moveToTrash(path: "notes/Gone.md")
+    checkEqual(trashed, ".trash/notes/Gone.md", "trash keeps the folder")
+    check(!store.exists(path: "notes/Gone.md"), "the note left its old place")
+    checkEqual(try store.read(path: ".trash/notes/Gone.md").text, "# Gone\n",
+               "the bytes move with it")
+    checkEqual(try store.trashedItems().count, 1, "the trash lists the note")
+    checkEqual(try store.trashedItems().first?.title, "Gone", "trash item shows the name")
+    checkEqual(try store.trashedItems().first?.originalPath, "notes/Gone.md",
+               "the original path is remembered")
+
+    let restored = try store.restore(TrashItem(path: trashed,
+                                               originalPath: "notes/Gone.md",
+                                               deletedAt: nil))
+    checkEqual(restored, "notes/Gone.md", "restore puts it back")
+    checkEqual(try store.read(path: "notes/Gone.md").text, "# Gone\n",
+               "restored note keeps its text")
+    checkEqual(try store.trashedItems().count, 0, "the trash is empty again")
+
+    // A name that was taken in the meantime must not be overwritten.
+    try store.createNote(path: "a.md", text: "old")
+    let trashedA = try store.moveToTrash(path: "a.md")
+    try store.createNote(path: "a.md", text: "new")
+    let back = try store.restore(TrashItem(path: trashedA, originalPath: "a.md", deletedAt: nil))
+    checkEqual(back, "a 2.md", "restore numbers a taken name")
+    checkEqual(try store.read(path: "a.md").text, "new", "the newer note survives")
+    checkEqual(try store.read(path: "a 2.md").text, "old", "the restored note survives")
+
+    // Deleting twice keeps both copies.
+    try store.createNote(path: "b.md", text: "one")
+    try store.moveToTrash(path: "b.md")
+    try store.createNote(path: "b.md", text: "two")
+    let secondTrash = try store.moveToTrash(path: "b.md")
+    check(secondTrash != ".trash/b.md", "a second delete gets its own slot")
+
+    try store.emptyTrash()
+    checkEqual(try store.trashedItems().count, 0, "empty trash removes everything")
 }
 
 // MARK: - Wikilink autocomplete

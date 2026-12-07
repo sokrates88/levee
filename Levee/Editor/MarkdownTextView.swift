@@ -26,10 +26,19 @@ struct MarkdownTextView: UIViewRepresentable {
     var imageProvider: (String) -> UIImage?
     /// Titles offered after a typed `[[`.
     var noteTitles: [String] = []
+    /// A formatting button waiting to be carried out by the coordinator.
+    var pendingCommand: Binding<EditorCommand?> = .constant(nil)
+    /// Whether the keyboard is up, so the bar knows when to show.
+    var isEditing: Binding<Bool> = .constant(false)
 
     func makeUIView(context: Context) -> UITextView {
         let view = PasteAwareTextView(usingTextLayoutManager: true)
         view.onImage = onImage
+        // Tables and images are laid out from the width they have, and the
+        // first pass runs before the view has any width at all.
+        view.onLayout = { [weak coordinator = context.coordinator] textView in
+            coordinator?.reapplyIfWidthChanged(textView)
+        }
         view.delegate = context.coordinator
         view.addInteraction(UIDropInteraction(delegate: context.coordinator))
         view.backgroundColor = .clear
@@ -46,6 +55,17 @@ struct MarkdownTextView: UIViewRepresentable {
         context.coordinator.apply(to: view, text: text,
                                   hideActiveLineMarkers: hideActiveLineMarkers,
                                   palette: palette)
+        #if DEBUG
+        // The simulator cannot be typed into, so a launch argument opens the
+        // keyboard to make the bar visible in a screenshot.
+        if ProcessInfo.processInfo.arguments.contains("--focus-editor") {
+            DispatchQueue.main.async {
+                view.becomeFirstResponder()
+                let end = (view.text as NSString).length
+                view.selectedRange = NSRange(location: end, length: 0)
+            }
+        }
+        #endif
         return view
     }
 
@@ -64,6 +84,11 @@ struct MarkdownTextView: UIViewRepresentable {
             pendingInsert.wrappedValue = nil
             context.coordinator.insert(insertion, into: view)
         }
+
+        if let command = pendingCommand.wrappedValue {
+            pendingCommand.wrappedValue = nil
+            context.coordinator.applyCommand(command, in: view)
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -73,6 +98,16 @@ struct MarkdownTextView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, UIDropInteractionDelegate {
         var parent: MarkdownTextView
         private var lastCaret: Int = 0
+        private var appliedWidth: CGFloat = 0
+
+        /// Re-runs the layout once the view knows how wide it is.
+        func reapplyIfWidthChanged(_ textView: UITextView) {
+            let width = textView.bounds.width
+            guard width > 0, abs(width - appliedWidth) > 0.5 else { return }
+            apply(to: textView, text: textView.text,
+                  hideActiveLineMarkers: parent.hideActiveLineMarkers,
+                  palette: parent.palette)
+        }
         let suggestions = WikilinkSuggestionsView()
 
         init(parent: MarkdownTextView) {
@@ -114,6 +149,14 @@ struct MarkdownTextView: UIViewRepresentable {
                     self.insert("\n\(markdown)\n", into: view)
                 }
             }
+        }
+
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            parent.isEditing.wrappedValue = true
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            parent.isEditing.wrappedValue = false
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -168,6 +211,114 @@ struct MarkdownTextView: UIViewRepresentable {
             let target = min(textView.contentOffset.y + overflow, max(maxOffset, -insets.top))
             guard target > textView.contentOffset.y else { return }
             textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: target), animated: false)
+        }
+
+        // MARK: Formatting commands
+
+        /// Carries out one button from the formatting bar. The buffer stays the
+        /// source of truth: a command edits characters, it never stores styling.
+        func applyCommand(_ command: EditorCommand, in textView: UITextView) {
+            switch command {
+            case .bold:
+                wrap("**", "**", in: textView)
+            case .italic:
+                wrap("*", "*", in: textView)
+            case .underline:
+                wrap("<u>", "</u>", in: textView)
+            case .bulletList:
+                prefixLines(in: textView) { _ in "- " }
+            case .numberedList:
+                prefixLines(in: textView) { index in "\(index + 1). " }
+            case .checklist:
+                prefixLines(in: textView) { _ in "- [ ] " }
+            case .table:
+                insertTable(in: textView)
+            }
+            apply(to: textView, text: textView.text,
+                  hideActiveLineMarkers: parent.hideActiveLineMarkers,
+                  palette: parent.palette)
+            keepRoomBelowCaret(in: textView)
+        }
+
+        /// Wraps the selection — or the word under the caret — and unwraps it
+        /// again when it is already wrapped.
+        private func wrap(_ open: String, _ close: String, in textView: UITextView) {
+            let ns = textView.text as NSString
+            var target = textView.selectedRange
+            if target.length == 0 {
+                target = wordRange(at: target.location, in: ns)
+            }
+            let openLength = (open as NSString).length
+            let closeLength = (close as NSString).length
+
+            if target.location >= openLength,
+               NSMaxRange(target) + closeLength <= ns.length {
+                let openRange = NSRange(location: target.location - openLength, length: openLength)
+                let closeRange = NSRange(location: NSMaxRange(target), length: closeLength)
+                if ns.substring(with: openRange) == open,
+                   ns.substring(with: closeRange) == close {
+                    let inner = ns.substring(with: target)
+                    let full = NSRange(location: openRange.location,
+                                       length: openRange.length + target.length + closeLength)
+                    textView.text = ns.replacingCharacters(in: full, with: inner)
+                    textView.selectedRange = NSRange(location: full.location,
+                                                     length: (inner as NSString).length)
+                    parent.text = textView.text
+                    return
+                }
+            }
+
+            let inner = ns.substring(with: target)
+            textView.text = ns.replacingCharacters(in: target, with: open + inner + close)
+            textView.selectedRange = NSRange(location: target.location + openLength,
+                                             length: (inner as NSString).length)
+            parent.text = textView.text
+        }
+
+        private func wordRange(at location: Int, in ns: NSString) -> NSRange {
+            var start = min(max(location, 0), ns.length)
+            var end = start
+            while start > 0, isWordUnit(ns.character(at: start - 1)) { start -= 1 }
+            while end < ns.length, isWordUnit(ns.character(at: end)) { end += 1 }
+            guard start < end else { return NSRange(location: location, length: 0) }
+            return NSRange(location: start, length: end - start)
+        }
+
+        private func isWordUnit(_ code: unichar) -> Bool {
+            if code == 0x2D || code == 0x5F { return true }  // - and _
+            guard let scalar = UnicodeScalar(code) else { return false }
+            return CharacterSet.alphanumerics.contains(scalar)
+        }
+
+        /// Prefixes every selected line — a line list becomes a bullet list.
+        private func prefixLines(in textView: UITextView,
+                               marker: (Int) -> String) {
+            let ns = textView.text as NSString
+            let paragraph = ns.paragraphRange(for: textView.selectedRange)
+            let block = ns.substring(with: paragraph)
+            let lines = block.components(separatedBy: "\n")
+            let mapped = lines.enumerated()
+                .map { index, line in line.isEmpty ? line : marker(index) + line }
+                .joined(separator: "\n")
+            textView.text = ns.replacingCharacters(in: paragraph, with: mapped)
+            textView.selectedRange = NSRange(location: paragraph.location,
+                                             length: (mapped as NSString).length)
+            parent.text = textView.text
+        }
+
+        private func insertTable(in textView: UITextView) {
+            let template = "|  |  |\n| --- | --- |\n|  |  |\n"
+            let ns = textView.text as NSString
+            let selection = textView.selectedRange
+            let needsBreak: Bool = {
+                guard selection.location > 0 else { return false }
+                return ns.substring(with: NSRange(location: selection.location - 1, length: 1)) != "\n"
+            }()
+            let insertion = (needsBreak ? "\n" : "") + template
+            textView.text = ns.replacingCharacters(in: selection, with: insertion)
+            textView.selectedRange = NSRange(location: selection.location + (insertion as NSString).length,
+                                             length: 0)
+            parent.text = textView.text
         }
 
         // MARK: Wikilink suggestions
@@ -231,6 +382,7 @@ struct MarkdownTextView: UIViewRepresentable {
                 textView.selectedRange = selection
             }
             textView.typingAttributes = MarkdownRenderer.baseAttributes(palette: palette)
+            appliedWidth = textView.bounds.width
         }
     }
 }
@@ -239,6 +391,13 @@ struct MarkdownTextView: UIViewRepresentable {
 /// inserts the embed instead of dropping a bitmap into a text buffer.
 final class PasteAwareTextView: UITextView {
     var onImage: ((Data, String?) -> String?)?
+    /// Called after every layout pass with the view itself.
+    var onLayout: ((UITextView) -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?(self)
+    }
 
     override func paste(_ sender: Any?) {
         guard let onImage, let image = ImageIngest.imageFromPasteboard() else {
