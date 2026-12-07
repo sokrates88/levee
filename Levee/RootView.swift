@@ -99,6 +99,18 @@ struct NoteListView: View {
 
     @State private var isPickingFolder = false
     @State private var isShowingSettings = false
+    @State private var query = ""
+
+    /// Notes whose title or preview contains the query.
+    private var visibleNotes: [NoteSummary] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return vault.notes }
+        return vault.notes.filter {
+            $0.title.localizedCaseInsensitiveContains(trimmed)
+                || $0.snippet.localizedCaseInsensitiveContains(trimmed)
+                || $0.path.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -118,6 +130,34 @@ struct NoteListView: View {
                 CircleIconButton(systemName: "ellipsis", palette: palette) { isShowingSettings = true }
             }
 
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.tertiaryText)
+                TextField("Suche", text: $query)
+                    .font(LeveeFont.body())
+                    .foregroundStyle(palette.text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.tertiaryText)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: LeveeMetrics.cornerField)
+                .fill(palette.field))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
             if let error = vault.errorMessage {
                 Text(error)
                     .font(LeveeFont.snippet())
@@ -129,7 +169,7 @@ struct NoteListView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(vault.notes) { note in
+                    ForEach(visibleNotes) { note in
                         NavigationLink(value: note.path) {
                             NoteRow(note: note,
                                     palette: palette,
@@ -140,6 +180,14 @@ struct NoteListView: View {
                             .fill(palette.hairline)
                             .frame(height: 0.5)
                             .padding(.leading, 16)
+                    }
+
+                    if visibleNotes.isEmpty && !query.isEmpty {
+                        Text("Keine Notiz enthält \(query.trimmingCharacters(in: .whitespaces))")
+                            .lineLimit(2)
+                            .font(LeveeFont.snippet())
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(20)
                     }
 
                     if vault.notes.isEmpty {
@@ -205,6 +253,14 @@ struct NoteListView: View {
             SettingsSheet(palette: palette) { isPickingFolder = true }
         }
         .task { vault.restoreIfNeeded() }
+        .task {
+            #if DEBUG
+            if let argument = ProcessInfo.processInfo.arguments
+                .first(where: { $0.hasPrefix("--search=") }) {
+                query = String(argument.dropFirst("--search=".count))
+            }
+            #endif
+        }
     }
 }
 
@@ -267,6 +323,7 @@ struct EditorScreen: View {
     /// Debounced write-behind: typing is saved after a short pause, so a crash
     /// no longer costs everything since the note was opened.
     @State private var autosave: Task<Void, Never>?
+    @State private var isShowingInfo = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -278,7 +335,7 @@ struct EditorScreen: View {
                         .frame(width: LeveeMetrics.circleButton, height: LeveeMetrics.circleButton)
                         .background(Circle().fill(palette.field))
                 }
-                CircleIconButton(systemName: "info.circle", palette: palette) {}
+                CircleIconButton(systemName: "info.circle", palette: palette) { isShowingInfo = true }
             }
             MarkdownTextView(text: $text,
                              hideActiveLineMarkers: settings.hideActiveLineMarkers,
@@ -305,6 +362,18 @@ struct EditorScreen: View {
                 autosave?.cancel()
                 saveIfNeeded()
             }
+        }
+        .sheet(isPresented: $isShowingInfo) {
+            NoteInfoSheet(note: note,
+                          text: text,
+                          palette: palette)
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--show-info") {
+                isShowingInfo = true
+            }
+            #endif
         }
         .onChange(of: photoItem) { item in
             guard let item else { return }
@@ -406,6 +475,57 @@ struct SettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                }
+            }
+        }
+        .tint(palette.accent)
+    }
+}
+
+// MARK: - Note info
+
+/// What the info button shows: where the note lives and how big it is. Read
+/// only — the interesting number while editing is the word count.
+struct NoteInfoSheet: View {
+    let note: NoteSummary
+    let text: String
+    let palette: LeveePalette
+    @Environment(\.dismiss) private var dismiss
+
+    private var words: Int {
+        text.split { $0.isWhitespace || $0.isNewline }.count
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Notiz") {
+                    LabeledContent("Titel", value: note.title)
+                    LabeledContent("Pfad", value: note.path)
+                }
+                Section("Inhalt") {
+                    LabeledContent("Zeichen", value: "\(text.count)")
+                    LabeledContent("Wörter", value: "\(words)")
+                }
+                if let modified = note.modified {
+                    Section("Geändert") {
+                        Text(modified.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+                if note.isCloudPlaceholder {
+                    Section {
+                        Text("Noch nicht von iCloud geladen — der Inhalt kommt beim Öffnen.")
+                            .font(LeveeFont.snippet())
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                }
+            }
+            .navigationTitle("Info")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
                 }
             }
         }
